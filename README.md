@@ -1,22 +1,48 @@
 # SOLSAVER SDK
 
-Check a public Solana address for potential SOL refunds from empty token accounts and excess rent. Use the result in a Node.js trading bot, wallet dashboard or monitoring service. When the owner wants to proceed, open the same report in [SOLSAVER](https://solsaver.site/) for review.
+Scan public Solana addresses from Node.js and TypeScript. Use quick scans for token-account rent or full scans for history, nonce accounts and protocol findings. Deliver a private review link to the wallet owner when requested. Scanning requires no signing key.
 
-**JavaScript and TypeScript · Node.js 22+ · ESM · No dependencies for scanning**
+**Node.js 22+ · ESM · No runtime dependencies for scanning**
 
 ## Install
 
-[Available on npm](https://www.npmjs.com/package/solsaver-sdk).
+[View on npm](https://www.npmjs.com/package/solsaver-sdk)
 
 ```sh
-npm install solsaver-sdk
+npm install solsaver-sdk@0.4.0
 ```
 
-For a reproducible installation, pin `solsaver-sdk@0.3.0` and commit your lockfile. Alternatively, install the corresponding source from GitHub:
+## Scan multiple wallets
 
-```sh
-npm install github:SAVER-Solana/solsaver-sdk#38a7ab848b8236a0d1e0d19e6cf4730062674bb0
+Save this as `wallets.mjs` and run `node wallets.mjs PUBLIC_ADDRESS ANOTHER_PUBLIC_ADDRESS`. Use public addresses only.
+
+```js
+import { scanMany, scanMetrics } from 'solsaver-sdk'
+
+try {
+  for await (const item of scanMany(process.argv.slice(2), { mode: 'quick' })) {
+    if (!item.ok) {
+      console.error(item.error.name, item.error.code, item.error.retryAfterMs)
+      continue
+    }
+    const metrics = scanMetrics(item.result)
+    console.log(JSON.stringify(metrics))
+    if (!metrics.complete) continue
+    // Use item.wallet privately to associate the result with its owner.
+  }
+} catch (error) {
+  if (error.code !== 'BATCH_STOPPED') throw error
+  console.error('Some wallets were not started. Check earlier errors before resuming.')
+}
 ```
+
+- Pass up to 1,000 addresses per call. All addresses are validated locally before the first request. Duplicates run once. Each unique wallet uses a separate scan, subject to server limits. No claims or signing are triggered by the iterator.
+- Concurrency defaults to 1 and accepts 1–4. Results may arrive out of order. Match by `item.wallet`. Each result exposes the usual review and bulk methods. A successful response can have partial coverage. Check `result.complete` before acting.
+- Set `mode: 'full'` to request full coverage. Supply `onHumanCheck(wallet, link)` for private verification and `onProgress(wallet, progress)` for updates. Use concurrency 1 for interactive checks. A single verification token cannot be shared across a batch. See [full scan](#full-scan-with-history-and-protocol-checks) for server restrictions.
+- HTTP 429/503, scan budget or request limits and verification errors stop new work. Already started scans can finish. Inspect each error, including optional `retryAfterMs`. The iterator throws `BATCH_STOPPED` after draining if addresses remain unstarted. Resume only outstanding addresses after resolving the cause. Ordinary wallet failures are returned individually. There are no automatic retries.
+- `timeoutMs` applies per wallet. Pass an AbortSignal for the batch deadline. Breaking the loop cancels outstanding requests and attempts to release active viewers. A scan may continue server-side.
+- `scanMetrics()` returns counts and a decimal string for quick gross lamports. It omits addresses, raw findings and private links. History and nonce counts are null when unavailable. Counts may overlap. Keep metrics private.
+- In 0.4.0, quick estimates exclude native and explicitly owner-mismatched rows and candidates with a mismatched close authority. Full results with errors, a stop reason or inconsistent module counts are marked incomplete and cannot prepare a bulk job.
 
 ## Choose the recovery path
 

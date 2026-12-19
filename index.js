@@ -6,11 +6,12 @@ const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const isId = (value) => typeof value === 'string' && /^[0-9a-f]{48}$/.test(value);
 
 export class SolsaverError extends Error {
-  constructor(code, status) {
+  constructor(code, status, retryAfterMs) {
     super('SOLSAVER ' + code + (status ? ' (HTTP ' + status + ')' : ''));
     this.name = 'SolsaverError';
     this.code = code;
     this.status = status;
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -19,7 +20,10 @@ function check(condition, code = 'INVALID_REPORT') {
 }
 
 function address(value) {
-  check(typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value), 'INVALID_ADDRESS');
+  check(
+    typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value),
+    'INVALID_ADDRESS',
+  );
   let n = 0n;
   for (const ch of value) n = n * 58n + BigInt(alphabet.indexOf(ch));
   const bytes = n === 0n ? 0 : Math.ceil(n.toString(2).length / 8);
@@ -39,6 +43,19 @@ export function summarize(report) {
   check(['complete', 'partial'].includes(report.quickStatus) && Array.isArray(q?.accounts));
   check(q.wallet === wallet, 'WALLET_MISMATCH');
   const modules = report.protocols?.modules ?? {};
+  check(typeof modules === 'object' && !Array.isArray(modules));
+  for (const m of Object.values(modules)) {
+    check(
+      typeof m?.status === 'string' &&
+        (m.findings === undefined ||
+          (Array.isArray(m.findings) &&
+            m.findings.every((f) => f && typeof f === 'object' && !Array.isArray(f)))),
+    );
+    check(
+      m.findingCount === undefined || (Number.isSafeInteger(m.findingCount) && m.findingCount >= 0),
+    );
+  }
+  check(Array.isArray(q.warnings ?? []) && Array.isArray(q.excessWarnings ?? []));
   const blocked = new Set(
     (modules['meteora-damm-v2-positions']?.findings ?? []).map((f) => f.nftAccount),
   );
@@ -51,9 +68,9 @@ export function summarize(report) {
     const key = address(row?.account);
     check(!seen.has(key), 'DUPLICATE_ACCOUNT');
     seen.add(key);
-    if (blocked.has(key)) continue;
+    if (blocked.has(key) || row.isNative || row.tokenOwnerMatches === false) continue;
     if (row.status === 'candidate') {
-      if (row.closureBlocked) continue;
+      if (row.closureBlocked || row.closeAuthorityMatches === false || row.lamports === 0) continue;
       emptyLamports += money(row.lamports);
       emptyAccounts++;
     } else if (row.excessEligible === true && row.excessLamports != null) {
@@ -99,6 +116,15 @@ async function request(path, body, signal, paged = true, base = '/api/scans') {
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) {
+      const hint = response.headers?.get('retry-after')?.trim();
+      const delay = !hint
+        ? NaN
+        : /^\d+$/.test(hint)
+          ? Number(hint) * 1000
+          : /^[A-Za-z]{3}, /.test(hint)
+            ? Date.parse(hint) - Date.now()
+            : NaN;
+      const retryAfterMs = Number.isSafeInteger(delay) ? Math.max(0, delay) : undefined;
       const detail = await response.json().catch(() => null);
       signal.throwIfAborted();
       if (
@@ -115,8 +141,12 @@ async function request(path, body, signal, paged = true, base = '/api/scans') {
           'BULK_LIMIT',
         ].includes(detail?.code)
       )
-        throw new SolsaverError(detail.code, response.status);
-      throw new SolsaverError(response.status === 429 ? 'RATE_LIMITED' : 'HTTP_ERROR', response.status);
+        throw new SolsaverError(detail.code, response.status, retryAfterMs);
+      throw new SolsaverError(
+        response.status === 429 ? 'RATE_LIMITED' : 'HTTP_ERROR',
+        response.status,
+        retryAfterMs,
+      );
     }
     try {
       return await response.json();
@@ -158,7 +188,8 @@ export async function scan(wallet, options = {}) {
           ...bulkActions(report, summary.complete),
         };
       }
-      if (['failed', 'interrupted'].includes(report.quickStatus)) throw new SolsaverError('SCAN_FAILED');
+      if (['failed', 'interrupted'].includes(report.quickStatus))
+        throw new SolsaverError('SCAN_FAILED');
       check(['running', 'pending'].includes(report.quickStatus));
       try {
         await wait(2000, undefined, { signal });
@@ -180,7 +211,11 @@ export async function scan(wallet, options = {}) {
 
 function reviewLink(id) {
   return async function createReviewLink(options = {}) {
-    const link = await request('/' + id + '/wallet-handoff', { purpose: 'browser' }, deadline(options));
+    const link = await request(
+      '/' + id + '/wallet-handoff',
+      { purpose: 'browser' },
+      deadline(options),
+    );
     check(
       isId(link?.token) && Number.isSafeInteger(link.expiresAt) && link.expiresAt > Date.now(),
       'INVALID_HANDOFF',
@@ -202,19 +237,29 @@ function fullResult(report, reused) {
   const { history, protocols, deepStatus } = report;
   check(Array.isArray(history?.findings) && Array.isArray(history.nonces) && !history.noncePage);
   check(
-    protocols?.modules && typeof protocols.modules === 'object' && !Array.isArray(protocols.modules),
+    protocols?.modules &&
+      typeof protocols.modules === 'object' &&
+      !Array.isArray(protocols.modules),
   );
   const modules = Object.entries(protocols.modules).map(([name, m]) => {
     check(Array.isArray(m?.findings) && typeof m.status === 'string');
     return { name, status: m.status, findings: m.findings, error: m.error };
   });
+  check(Array.isArray(history.errors ?? []));
   const complete =
+    !history.errors?.length &&
+    !report.stopReason &&
     deepStatus === 'complete' &&
     quick.complete &&
     history.status === 'complete' &&
     protocols.status === 'complete' &&
     modules.length > 0 &&
-    modules.every((m) => m.status === 'complete');
+    modules.every(
+      (m) =>
+        m.status === 'complete' &&
+        !m.error &&
+        (protocols.modules[m.name].findingCount ?? m.findings.length) === m.findings.length,
+    );
   return {
     ...quick,
     quickComplete: quick.complete,
@@ -243,10 +288,15 @@ export async function scanFull(wallet, options = {}) {
   check(onProgress === undefined || typeof onProgress === 'function', 'INVALID_CALLBACK');
   check(
     turnstileToken === undefined ||
-      (typeof turnstileToken === 'string' && turnstileToken.length > 0 && turnstileToken.length <= 2048),
+      (typeof turnstileToken === 'string' &&
+        turnstileToken.length > 0 &&
+        turnstileToken.length <= 2048),
     'INVALID_TOKEN',
   );
-  const signal = deadline({ signal: options.signal, timeoutMs: options.timeoutMs ?? 480000 }, 900000);
+  const signal = deadline(
+    { signal: options.signal, timeoutMs: options.timeoutMs ?? 480000 },
+    900000,
+  );
   const clientId = randomUUID();
   let id,
     report,
@@ -281,6 +331,9 @@ export async function scanFull(wallet, options = {}) {
           'not-requested',
         ].includes(deepStatus),
       );
+      check(
+        Object.values(report.protocols?.modules ?? {}).every((m) => typeof m?.status === 'string'),
+      );
       onProgress?.({
         quickStatus,
         deepStatus,
@@ -294,9 +347,6 @@ export async function scanFull(wallet, options = {}) {
           check(
             report.canResume !== false && !(Date.parse(report.deadlineAt) <= Date.now()),
             'SCAN_TIME_LIMIT',
-            'BULK_NOT_AVAILABLE',
-            'BULK_PAUSED',
-            'BULK_LIMIT',
           );
           const link = await reviewLink(id)({ signal });
           prompted = true;
@@ -316,7 +366,10 @@ export async function scanFull(wallet, options = {}) {
         waiting = false;
         if (['failed', 'blocked', 'interrupted', 'not-requested'].includes(deepStatus))
           throw new SolsaverError('DEEP_SCAN_FAILED');
-        if (['complete', 'partial', 'paused'].includes(deepStatus) && !active.includes(quickStatus)) {
+        if (
+          ['complete', 'partial', 'paused'].includes(deepStatus) &&
+          !active.includes(quickStatus)
+        ) {
           // The final read includes every nonce row and server-side recovery filtering.
           if (report.history?.noncePage) {
             report = await request('/' + id, undefined, signal, false);
@@ -339,7 +392,10 @@ export async function scanFull(wallet, options = {}) {
         heartbeatAt = Date.now() + 10000;
       }
       const query = Number.isSafeInteger(report.revision)
-        ? '?since=' + report.revision + '&recovery=' + encodeURIComponent(report.recoveryRevision ?? '')
+        ? '?since=' +
+          report.revision +
+          '&recovery=' +
+          encodeURIComponent(report.recoveryRevision ?? '')
         : '';
       const update = await request('/' + id + query, undefined, signal);
       if (!update?.unchanged) report = update;
@@ -356,7 +412,9 @@ function bulkActions(report, complete) {
   const requester = randomUUID();
   const scope = new Map();
   const protectedAccounts = new Set(
-    (report.protocols?.modules?.['meteora-damm-v2-positions']?.findings ?? []).map((f) => f.nftAccount),
+    (report.protocols?.modules?.['meteora-damm-v2-positions']?.findings ?? []).map(
+      (f) => f.nftAccount,
+    ),
   );
   const seen = new Set();
   const rows = [
@@ -379,7 +437,12 @@ function bulkActions(report, complete) {
       scope.set(address(key), 'token');
       gross += money(row.lamports);
       close++;
-    } else if (row.status !== 'candidate' && row.excessEligible === true && row.excessLamports > 0) {
+    } else if (
+      row.status !== 'candidate' &&
+      row.excessEligible === true &&
+      row.excessLamports > 0
+    ) {
+      check(money(row.excessLamports) <= money(row.lamports));
       scope.set(address(key), 'token-excess');
       gross += money(row.excessLamports);
     }
@@ -418,7 +481,10 @@ function bulkActions(report, complete) {
         check(scope.size >= bulk.minAccounts, 'BELOW_BULK_THRESHOLD');
         const path = '/' + id + '/bulk';
         if (bulk.restricted)
-          check((await request(path, undefined, timeout))?.available === true, 'BULK_NOT_AVAILABLE');
+          check(
+            (await request(path, undefined, timeout))?.available === true,
+            'BULK_NOT_AVAILABLE',
+          );
         const job = await request(path, { requester }, timeout);
         check(
           isId(job?.token) && isId(job.id) && job.wallet === wallet && job.transactionVersion === 1,
@@ -454,7 +520,9 @@ function bulkActions(report, complete) {
 
         return Object.freeze({
           quote,
-          accounts: Object.freeze([...scope].map(([account, kind]) => Object.freeze({ account, kind }))),
+          accounts: Object.freeze(
+            [...scope].map(([account, kind]) => Object.freeze({ account, kind })),
+          ),
           exportClaimCode: () => job.token,
           async status(options = {}) {
             const data = await request(
@@ -531,5 +599,102 @@ function receipt(data, job) {
     netLamports: net,
     serviceLamports: service,
     networkLamports: gross - net - service,
+  };
+}
+
+// Only keep a bounded window of results. No automatic retries or signing.
+export async function* scanMany(wallets, options = {}) {
+  const { mode = 'quick', concurrency = 1, signal, timeoutMs, onHumanCheck, onProgress } = options;
+  check(mode === 'quick' || mode === 'full', 'INVALID_MODE');
+  check(
+    Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= 4,
+    'INVALID_CONCURRENCY',
+  );
+  check(Array.isArray(wallets) && wallets.length <= 1000, 'INVALID_BATCH');
+  check(options.turnstileToken === undefined, 'INVALID_TOKEN');
+  for (const fn of [onProgress, onHumanCheck])
+    check(fn === undefined || (mode === 'full' && typeof fn === 'function'), 'INVALID_CALLBACK');
+  if (timeoutMs !== undefined)
+    check(
+      Number.isSafeInteger(timeoutMs) &&
+        timeoutMs > 0 &&
+        timeoutMs <= (mode === 'full' ? 900000 : 300000),
+      'INVALID_TIMEOUT',
+    );
+  signal?.throwIfAborted();
+  const unique = [...new Set(wallets)];
+  for (const wallet of unique) address(wallet);
+  const controller = new AbortController();
+  const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const pending = new Map();
+  let next = 0,
+    stopped = false;
+  async function runOne(wallet) {
+    try {
+      const shared = { signal: combined, timeoutMs };
+      const result =
+        mode === 'full'
+          ? await scanFull(wallet, {
+              ...shared,
+              onHumanCheck: onHumanCheck && ((link) => onHumanCheck(wallet, link)),
+              onProgress: onProgress && ((progress) => onProgress(wallet, progress)),
+            })
+          : await scan(wallet, shared);
+      return { wallet, ok: true, result };
+    } catch (error) {
+      if (!(error instanceof SolsaverError) && error?.name !== 'TimeoutError') {
+        stopped = true;
+        return { wallet, fatal: true, error };
+      }
+      if (
+        error.status === 429 ||
+        error.status === 503 ||
+        [
+          'SCAN_BUDGET',
+          'SCAN_BUDGET_DEEP',
+          'SCAN_REQUEST_LIMIT',
+          'TURNSTILE_REQUIRED',
+          'TURNSTILE_UNAVAILABLE',
+          'TURNSTILE_FAILED',
+        ].includes(error.code)
+      )
+        stopped = true;
+      return { wallet, ok: false, error };
+    }
+  }
+  try {
+    while (next < unique.length || pending.size) {
+      combined.throwIfAborted();
+      while (!stopped && next < unique.length && pending.size < concurrency) {
+        const wallet = unique[next++];
+        pending.set(wallet, runOne(wallet));
+      }
+      if (!pending.size) break;
+      const item = await Promise.race(pending.values());
+      pending.delete(item.wallet);
+      combined.throwIfAborted();
+      if (item.fatal) throw item.error;
+      yield item;
+    }
+    if (stopped && next < unique.length) throw new SolsaverError('BATCH_STOPPED');
+  } finally {
+    controller.abort();
+    await Promise.allSettled(pending.values());
+  }
+}
+
+// Explicit allowlist to keep reports, links and wallet identifiers out of metrics.
+export function scanMetrics(result) {
+  return {
+    complete: result.complete,
+    reused: result.reused,
+    emptyAccounts: result.emptyAccounts,
+    excessAccounts: result.excessAccounts,
+    quickGrossLamports: result.grossLamports.toString(),
+    warningCount: result.warnings.length,
+    protocolCount: result.protocols.length,
+    protocolFindingCount: result.protocols.reduce((n, m) => n + m.findings, 0),
+    historyFindingCount: result.history?.findings.length ?? null,
+    nonceCount: result.history?.nonces.length ?? null,
   };
 }

@@ -26,7 +26,8 @@ export interface Scan extends Summary {
   createReviewLink(options?: Options): Promise<{ url: string; expiresAt: number }>;
 }
 export declare class SolsaverError extends Error {
-  constructor(code: string, status?: number);
+  constructor(code: string, status?: number, retryAfterMs?: number);
+  retryAfterMs?: number;
   code: string;
   status?: number;
 }
@@ -115,3 +116,40 @@ export interface BulkJob {
     signal?: AbortSignal;
   }): Promise<BulkReceipt>;
 }
+
+export interface BatchOptions extends Options {
+  concurrency?: 1 | 2 | 3 | 4;
+  mode?: 'quick';
+}
+export interface FullBatchOptions extends Options {
+  concurrency?: 1 | 2 | 3 | 4;
+  mode: 'full';
+  onHumanCheck?: (wallet: string, link: { url: string; expiresAt: number }) => void | Promise<void>;
+  onProgress?: (
+    wallet: string,
+    progress: Parameters<NonNullable<FullOptions['onProgress']>>[0],
+  ) => void;
+}
+export type BatchItem<T extends Scan = Scan> =
+  | { wallet: string; ok: true; result: T }
+  | { wallet: string; ok: false; error: SolsaverError | DOMException };
+export declare function scanMany(
+  wallets: readonly string[],
+  options: FullBatchOptions,
+): AsyncGenerator<BatchItem<FullScan>>;
+export declare function scanMany(
+  wallets: readonly string[],
+  options?: BatchOptions,
+): AsyncGenerator<BatchItem>;
+export declare function scanMetrics(result: Summary): {
+  complete: boolean;
+  reused: boolean;
+  emptyAccounts: number;
+  excessAccounts: number;
+  quickGrossLamports: string;
+  warningCount: number;
+  protocolCount: number;
+  protocolFindingCount: number;
+  historyFindingCount: number | null;
+  nonceCount: number | null;
+};
