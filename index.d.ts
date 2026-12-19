@@ -7,7 +7,7 @@ export interface Summary {
   wallet: string;
   scannedAt?: string;
   reused: boolean;
-  /** Coverage of quick inventory only. */
+  /** Coverage of the requested scope. Offline summaries cover quick inventory only. */
   complete: boolean;
   warnings: string[];
   emptyAccounts: number;
@@ -30,3 +30,36 @@ export declare class SolsaverError extends Error {
 }
 export declare function scan(wallet: string, options?: Options): Promise<Scan>;
 export declare function summarize(report: unknown): Summary;
+
+export interface FullOptions extends Options {
+  /** Overall deadline in ms. Default 480000, maximum 900000. */
+  timeoutMs?: number;
+  /** Optional fresh token from the permitted SOLSAVER scan widget. */
+  turnstileToken?: string;
+  /** Deliver this one-time URL privately and return promptly. */
+  onHumanCheck?: (link: { url: string; expiresAt: number }) => void | Promise<void>;
+  onProgress?: (progress: {
+    quickStatus: string;
+    deepStatus: string;
+    historyStatus?: string;
+    modulesFinished: number;
+  }) => void;
+}
+export type Finding = Record<string, unknown>;
+export interface FullScan extends Scan {
+  quickComplete: boolean;
+  deepStatus: 'complete' | 'partial' | 'paused';
+  stopReason: string | null;
+  history: {
+    status: string;
+    findings: Finding[];
+    nonces: Finding[];
+    errors: string[];
+    transactionsRead: number;
+    referencesChecked: number;
+    referencesFound: number;
+  };
+  modules: { name: string; status: string; findings: Finding[]; error?: string }[];
+}
+/** Request full engine coverage. Monetary totals still cover quick inventory only. */
+export declare function scanFull(wallet: string, options?: FullOptions): Promise<FullScan>;

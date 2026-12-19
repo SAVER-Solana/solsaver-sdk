@@ -128,3 +128,101 @@ test('failed scans cannot become empty results', async (t) => {
   mock(t, () => ({ ...report(), quickStatus: 'failed' }));
   await assert.rejects(scan(wallet), { code: 'SCAN_FAILED' });
 });
+
+import { scanFull } from 'solsaver-sdk';
+function full() {
+  return {
+    ...report(),
+    deepStatus: 'complete',
+    history: { status: 'complete', nonces: [], findings: [{ type: 'example' }], errors: [] },
+    protocols: {
+      status: 'complete',
+      modules: { sample: { status: 'complete', findings: [{ lamports: 500 }] } },
+    },
+  };
+}
+test('full scan requests deep coverage and keeps separate estimates', async (t) => {
+  const f = mock(t, () => full());
+  const result = await scanFull(wallet, { turnstileToken: 'example' });
+  const sent = JSON.parse(f.mock.calls[0].arguments[1].body);
+  assert.equal(sent.deep, true);
+  assert.equal(sent.turnstileToken, 'example');
+  assert(result.complete);
+  assert.equal(result.history.findings.length, 1);
+  assert.equal(result.modules[0].findings[0].lamports, 500);
+  assert.equal(result.grossLamports, 133n);
+  assert(!JSON.stringify(result, (_, v) => (typeof v === 'bigint' ? Number(v) : v)).includes(id));
+});
+test('partial or paused full coverage is explicit even when quick scan succeeds', async (t) => {
+  let r = full();
+  mock(t, () => r);
+  for (const status of ['partial', 'paused']) {
+    r.deepStatus = status;
+    const out = await scanFull(wallet);
+    assert(!out.complete && out.quickComplete);
+  }
+  r.deepStatus = 'complete';
+  r.protocols.modules.sample.status = 'incomplete';
+  assert(!(await scanFull(wallet)).complete);
+});
+test('full scan retrieves unpaged nonces and checks identity again', async (t) => {
+  let r = full();
+  const f = mock(t, (url, init) => {
+    if (init.method === 'GET') {
+      assert(!init.headers['x-solsaver-report']);
+      return r;
+    }
+    return { ...full(), history: { ...full().history, noncePage: { count: 101 } } };
+  });
+  r.history.nonces = Array.from({ length: 101 }, (_, i) => ({ index: i }));
+  assert.equal((await scanFull(wallet)).history.nonces.length, 101);
+  r.wallet = second;
+  await assert.rejects(scanFull(wallet), { code: 'WALLET_MISMATCH' });
+  assert.equal(f.mock.callCount(), 6);
+});
+test('human check and budget errors cannot silently downgrade a scan', async (t) => {
+  let code;
+  const f = mock(t, () => Response.json({ code }, { status: 403 }));
+  for (code of ['TURNSTILE_REQUIRED', 'TURNSTILE_FAILED', 'SCAN_BUDGET_DEEP']) {
+    await assert.rejects(scanFull(wallet), { code });
+  }
+  assert.equal(f.mock.callCount(), 3);
+});
+test('waits for user-authorized full scan after handoff, releases client', async (t) => {
+  let notified = false;
+  const f = mock(t, (url, init) => {
+    if (url.endsWith('wallet-handoff')) return { token: 'a'.repeat(48), expiresAt: Date.now() + 60000 };
+    if (init.method === 'GET') {
+      assert(notified);
+      return full();
+    }
+    if (JSON.parse(init.body).deep)
+      return Response.json({ code: 'TURNSTILE_REQUIRED' }, { status: 403 });
+    return { ...report(), deepStatus: 'not-requested' };
+  });
+  const r = await scanFull(wallet, {
+    onHumanCheck({ url }) {
+      assert(url.startsWith('https://solsaver.site/#handoff='));
+      notified = true;
+    },
+  });
+  assert(r.complete);
+  assert(f.mock.calls.at(-1).arguments[0].endsWith('/release'));
+});
+test('waits through queued deep scan even if quick inventory is ready', async (t) => {
+  const f = mock(t, (url, init) =>
+    init.method === 'GET' ? full() : { ...report(), deepStatus: 'queued' },
+  );
+  assert((await scanFull(wallet)).complete);
+  assert.equal(f.mock.callCount(), 3);
+});
+test('rejects full scan failure, timeout and wrong identity', async (t) => {
+  let r = full();
+  mock(t, () => r);
+  r.deepStatus = 'failed';
+  await assert.rejects(scanFull(wallet), { code: 'DEEP_SCAN_FAILED' });
+  r.deepStatus = 'running';
+  await assert.rejects(scanFull(wallet, { timeoutMs: 50 }), { name: 'TimeoutError' });
+  r.wallet = second;
+  await assert.rejects(scanFull(wallet), { code: 'WALLET_MISMATCH' });
+});

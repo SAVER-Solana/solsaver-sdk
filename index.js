@@ -85,18 +85,34 @@ export function summarize(report) {
   };
 }
 
-async function request(path, body, signal) {
+async function request(path, body, signal, paged = true) {
   signal.throwIfAborted();
   try {
     const response = await fetch(site + '/api/scans' + path, {
       method: body ? 'POST' : 'GET',
       redirect: 'error',
       signal,
-      headers: { 'content-type': 'application/json', 'x-solsaver-report': 'paged-nonces' },
+      headers: {
+        'content-type': 'application/json',
+        ...(paged ? { 'x-solsaver-report': 'paged-nonces' } : {}),
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
+      const detail = await response.json().catch(() => null);
+      signal.throwIfAborted();
+      if (
+        [
+          'TURNSTILE_REQUIRED',
+          'TURNSTILE_FAILED',
+          'TURNSTILE_UNAVAILABLE',
+          'SCAN_BUDGET_DEEP',
+          'SCAN_BUDGET',
+          'SCAN_REQUEST_LIMIT',
+          'SCAN_TIME_LIMIT',
+        ].includes(detail?.code)
+      )
+        throw new SolsaverError(detail.code, response.status);
       throw new SolsaverError(response.status === 429 ? 'RATE_LIMITED' : 'HTTP_ERROR', response.status);
     }
     try {
@@ -112,8 +128,8 @@ async function request(path, body, signal) {
   }
 }
 
-function deadline({ signal, timeoutMs = 60000 }) {
-  check(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 300000, 'INVALID_TIMEOUT');
+function deadline({ signal, timeoutMs = 60000 }, max = 300000) {
+  check(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= max, 'INVALID_TIMEOUT');
   const timeout = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
@@ -135,18 +151,7 @@ export async function scan(wallet, options = {}) {
         const summary = summarize({ ...report, reused });
         return {
           ...summary,
-          async createReviewLink(options = {}) {
-            const link = await request(
-              '/' + id + '/wallet-handoff',
-              { purpose: 'browser' },
-              deadline(options),
-            );
-            check(
-              isId(link?.token) && Number.isSafeInteger(link.expiresAt) && link.expiresAt > Date.now(),
-              'INVALID_HANDOFF',
-            );
-            return { url: site + '/#handoff=' + link.token, expiresAt: link.expiresAt };
-          },
+          createReviewLink: reviewLink(id),
         };
       }
       if (['failed', 'interrupted'].includes(report.quickStatus)) throw new SolsaverError('SCAN_FAILED');
@@ -162,6 +167,174 @@ export async function scan(wallet, options = {}) {
         heartbeatAt = Date.now() + 10000;
       }
       report = await request('/' + id, undefined, signal);
+    }
+  } finally {
+    if (id)
+      await request('/' + id + '/release', { clientId }, AbortSignal.timeout(1500)).catch(() => {});
+  }
+}
+
+function reviewLink(id) {
+  return async function createReviewLink(options = {}) {
+    const link = await request('/' + id + '/wallet-handoff', { purpose: 'browser' }, deadline(options));
+    check(
+      isId(link?.token) && Number.isSafeInteger(link.expiresAt) && link.expiresAt > Date.now(),
+      'INVALID_HANDOFF',
+    );
+    return { url: site + '/#handoff=' + link.token, expiresAt: link.expiresAt };
+  };
+}
+
+const active = ['pending', 'running', 'queued', 'pausing'];
+
+function validate(report, wallet, id) {
+  check(isId(report?.id) && (!id || report.id === id));
+  check(report.wallet === wallet, 'WALLET_MISMATCH');
+}
+
+function fullResult(report, reused) {
+  check(report.quick && report.history && report.protocols);
+  const quick = summarize({ ...report, reused });
+  const { history, protocols, deepStatus } = report;
+  check(Array.isArray(history?.findings) && Array.isArray(history.nonces) && !history.noncePage);
+  check(
+    protocols?.modules && typeof protocols.modules === 'object' && !Array.isArray(protocols.modules),
+  );
+  const modules = Object.entries(protocols.modules).map(([name, m]) => {
+    check(Array.isArray(m?.findings) && typeof m.status === 'string');
+    return { name, status: m.status, findings: m.findings, error: m.error };
+  });
+  const complete =
+    deepStatus === 'complete' &&
+    quick.complete &&
+    history.status === 'complete' &&
+    protocols.status === 'complete' &&
+    modules.length > 0 &&
+    modules.every((m) => m.status === 'complete');
+  return {
+    ...quick,
+    quickComplete: quick.complete,
+    complete,
+    deepStatus,
+    stopReason: report.stopReason ?? null,
+    history: {
+      status: history.status,
+      findings: history.findings,
+      nonces: history.nonces,
+      errors: history.errors ?? [],
+      transactionsRead: history.transactionsRead,
+      referencesChecked: history.referencesChecked,
+      referencesFound: history.referencesFound,
+    },
+    modules,
+    createReviewLink: reviewLink(report.id),
+  };
+}
+
+export async function scanFull(wallet, options = {}) {
+  address(wallet);
+  const { onHumanCheck, onProgress, turnstileToken } = options;
+  check(onHumanCheck === undefined || typeof onHumanCheck === 'function', 'INVALID_CALLBACK');
+  check(onProgress === undefined || typeof onProgress === 'function', 'INVALID_CALLBACK');
+  check(
+    turnstileToken === undefined ||
+      (typeof turnstileToken === 'string' && turnstileToken.length > 0 && turnstileToken.length <= 2048),
+    'INVALID_TOKEN',
+  );
+  const signal = deadline({ signal: options.signal, timeoutMs: options.timeoutMs ?? 480000 }, 900000);
+  const clientId = randomUUID();
+  let id,
+    report,
+    waiting = false,
+    prompted = false;
+  try {
+    try {
+      report = await request('', { wallet, deep: true, clientId, turnstileToken }, signal);
+    } catch (error) {
+      if (error.code !== 'TURNSTILE_REQUIRED' || !onHumanCheck) throw error;
+      // The web app can resume this exact scan after its own human check.
+      report = await request('', { wallet, deep: false, clientId }, signal);
+      waiting = true;
+    }
+    const reused = report?.reused === true;
+    let heartbeatAt = Date.now() + 10000;
+    for (;;) {
+      validate(report, wallet, id);
+      id = report.id;
+      const { quickStatus, deepStatus } = report;
+      if (['failed', 'interrupted'].includes(quickStatus)) throw new SolsaverError('SCAN_FAILED');
+      check([...active, 'complete', 'partial'].includes(quickStatus));
+      check(
+        [
+          ...active,
+          'complete',
+          'partial',
+          'paused',
+          'failed',
+          'blocked',
+          'interrupted',
+          'not-requested',
+        ].includes(deepStatus),
+      );
+      onProgress?.({
+        quickStatus,
+        deepStatus,
+        historyStatus: report.history?.status,
+        modulesFinished: Object.values(report.protocols?.modules ?? {}).filter(
+          (m) => !active.includes(m.status),
+        ).length,
+      });
+      if (deepStatus === 'not-requested' && waiting) {
+        if (!prompted && !active.includes(quickStatus)) {
+          check(
+            report.canResume !== false && !(Date.parse(report.deadlineAt) <= Date.now()),
+            'SCAN_TIME_LIMIT',
+          );
+          const link = await reviewLink(id)({ signal });
+          prompted = true;
+          await new Promise((resolve, reject) => {
+            const abort = () => reject(signal.reason);
+            signal.addEventListener('abort', abort, { once: true });
+            Promise.resolve()
+              .then(() => {
+                signal.throwIfAborted();
+                return onHumanCheck(link);
+              })
+              .then(resolve, reject)
+              .finally(() => signal.removeEventListener('abort', abort));
+          });
+        }
+      } else {
+        waiting = false;
+        if (['failed', 'blocked', 'interrupted', 'not-requested'].includes(deepStatus))
+          throw new SolsaverError('DEEP_SCAN_FAILED');
+        if (['complete', 'partial', 'paused'].includes(deepStatus) && !active.includes(quickStatus)) {
+          // The final read includes every nonce row and server-side recovery filtering.
+          if (report.history?.noncePage) {
+            report = await request('/' + id, undefined, signal, false);
+            validate(report, wallet, id);
+            check(!report.history?.noncePage);
+            if (report.deepStatus !== deepStatus) continue;
+          }
+          return fullResult(report, reused);
+        }
+        check(active.includes(deepStatus) || active.includes(quickStatus));
+      }
+      try {
+        await wait(2500, undefined, { signal });
+      } catch (e) {
+        signal.throwIfAborted();
+        throw e;
+      }
+      if (Date.now() >= heartbeatAt) {
+        await request('/' + id + '/heartbeat', { clientId }, signal);
+        heartbeatAt = Date.now() + 10000;
+      }
+      const query = Number.isSafeInteger(report.revision)
+        ? '?since=' + report.revision + '&recovery=' + encodeURIComponent(report.recoveryRevision ?? '')
+        : '';
+      const update = await request('/' + id + query, undefined, signal);
+      if (!update?.unchanged) report = update;
     }
   } finally {
     if (id)

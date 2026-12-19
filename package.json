@@ -1,6 +1,6 @@
 {
   "name": "solsaver-sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Solana wallet recovery scans for Node.js. Inspect token account rent, excess lamports and SOLSAVER reports, then hand off to wallet review.",
   "type": "module",
   "main": "./index.js",
