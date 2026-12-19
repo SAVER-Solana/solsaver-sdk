@@ -1,0 +1,16 @@
+{
+  "name": "solsaver-sdk",
+  "version": "0.1.0",
+  "description": "Solana wallet recovery scans for Node.js. Inspect token account rent, excess lamports and SOLSAVER reports, then hand off to wallet review.",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {".": {"types": "./index.d.ts", "import": "./index.js"}},
+  "files": ["index.js", "index.d.ts", "examples", "SECURITY.md"],
+  "engines": {"node": ">=22"},
+  "scripts": {"test": "node --test test/*.test.js"},
+  "repository": {"type": "git", "url": "git+https://github.com/SAVER-Solana/solsaver-sdk.git"},
+  "homepage": "https://github.com/SAVER-Solana/solsaver-sdk#readme",
+  "keywords": ["solana", "solsaver", "spl-token", "token-2022", "rent", "wallet", "recovery", "trading-bot"],
+  "license": "Apache-2.0"
+}
