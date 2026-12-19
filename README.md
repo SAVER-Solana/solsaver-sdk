@@ -9,8 +9,38 @@ Scan public Solana addresses from Node.js and TypeScript. Use quick scans for to
 [View on npm](https://www.npmjs.com/package/solsaver-sdk)
 
 ```sh
-npm install solsaver-sdk@0.4.0
+npm install solsaver-sdk@0.5.0
 ```
+
+## Monitor changes and resume interrupted runs
+
+Use `scanChanges()` in your own scheduled job. Run the [monitor example](examples/monitor.mjs) from a private working directory with Node.js 22 or later. From a clone, use `node examples/monitor.mjs PUBLIC_ADDRESS ANOTHER_PUBLIC_ADDRESS`. It makes one pass and exits. Run it again with the same wallet list to resume. No background service starts.
+
+```js
+import { scanChanges } from 'solsaver-sdk'
+
+export async function monitor(wallets, previous, save, notifyOwner) {
+  for await (const event of scanChanges(wallets, {
+    previous,                       // array of saved checkpoints, initially []
+    minIntervalMs: 3_600_000,       // skip recent complete observations
+    minIncreaseLamports: 1_000_000n // 0.001 SOL gross increase
+  })) {
+    if (!('checkpoint' in event)) {
+      console.error(event.kind, event.ok ? '' : event.error.code)
+      continue
+    }
+    if (event.alert) await notifyOwner(event.wallet, event.deltaLamports.toString())
+    await save(event.wallet, event.checkpoint)
+  }
+}
+```
+
+- Supply your own private storage and notification callbacks. Save one checkpoint per wallet and mode. The example replaces a local file after each completed wallet. Use one writer, keep the file outside source control and pass the entire watchlist each run. For multiple workers use a database with idempotent notification delivery. A crash between notification and save can repeat an alert.
+- A checkpoint includes the public wallet address, quick scan time, counts and gross estimate as a decimal string. Treat it as private. No signing key, claim code, review URL or raw finding is required. Use only trusted state. Checkpoints cannot authorize transactions.
+- `first` compares with zero. Later events are `increase`, `decrease`, `counts-changed` or `unchanged`. The default threshold is one lamport versus the previous complete observation. Small changes do not accumulate across saved checkpoints. The comparison covers aggregate counts and amounts, so equal-value account substitutions may go undetected.
+- `alert` applies only to quick gross increases before fees. Full mode tracks changes in protocol, history and nonce counts separately via `countsChanged`. These findings may overlap. Use `mode: 'full'` with the same human check options as scanMany and a separate set of checkpoints.
+- `partial`, `error` and `stale` events have no replacement checkpoint. Keep the old one. Missing or invalid times, older quick snapshots and times more than a minute ahead are stale. Equal timestamps can contain revised findings. The interval uses the server's quick scan time, including for reused scans. Default interval is zero. Skipped wallets make no request and yield no event.
+- A resume starts a fresh request for each due wallet. It cannot resume inside a scan. Batch limits and exceptions below still apply. Handle `BATCH_STOPPED` before scheduling another pass.
 
 ## Scan multiple wallets
 

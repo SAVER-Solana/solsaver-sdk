@@ -1,4 +1,4 @@
-import { scanMany, scanMetrics, scanFull, scan } from 'solsaver-sdk';
+import { scanChanges, scanMany, scanMetrics, scanFull, scan } from 'solsaver-sdk';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const a = '1'.repeat(32),
@@ -15,6 +15,7 @@ function fixture(wallet) {
     id: 'a'.repeat(48),
     quickStatus: 'complete',
     quick: {
+      scannedAt: '2026-01-01T00:00:00.000Z',
       wallet,
       complete: true,
       accounts: [{ account: c, status: 'candidate', lamports: 123 }],
@@ -150,4 +151,90 @@ test('non-owned, native and authority-blocked candidates excluded from gross', a
     data.quick.accounts[0] = { ...fixture(a).quick.accounts[0], ...extra };
     assert.equal((await scan(a)).grossLamports, 0n);
   }
+});
+test('JSON checkpoints suppress duplicate alerts and never contain capabilities', async (t) => {
+  setup(t);
+  const [first] = await collect(scanChanges([a, a]));
+  assert.equal(first.kind, 'first');
+  assert(first.alert);
+  const json = JSON.stringify(first.checkpoint);
+  assert(!json.includes('secret') && !json.includes('a'.repeat(48)) && !json.includes(c));
+  const [again] = await collect(scanChanges([a], { previous: [JSON.parse(json)] }));
+  assert.equal(again.kind, 'unchanged');
+  assert(!again.alert);
+  assert.equal(again.deltaLamports, 0n);
+});
+test('resume skips recent wallets, including after an early break', async (t) => {
+  const { sent } = setup(t, ({ wallet }) => {
+    const r = fixture(wallet);
+    r.quick.scannedAt = new Date().toISOString();
+    return Response.json(r);
+  });
+  const previous = [];
+  for await (const row of scanChanges([a, b])) {
+    previous.push(row.checkpoint);
+    break;
+  }
+  const [item] = await collect(scanChanges([a, b], { previous, minIntervalMs: 60000 }));
+  assert.equal(item.wallet, b);
+  assert.equal(sent.length, 2);
+});
+test('exact threshold, positive and negative changes', async (t) => {
+  const r = fixture(a);
+  setup(t, () => Response.json(r));
+  const [first] = await collect(scanChanges([a]));
+  const opts = { previous: [first.checkpoint], minIncreaseLamports: 10n };
+  for (const [n, kind, alert] of [
+    [132, 'increase', false],
+    [133, 'increase', true],
+    [122, 'decrease', false],
+  ]) {
+    r.quick.accounts[0].lamports = n;
+    const [row] = await collect(scanChanges([a], opts));
+    assert.equal(row.kind, kind);
+    assert.equal(row.alert, alert);
+    assert.equal(row.deltaLamports, BigInt(n - 123));
+  }
+});
+test('partial, stale, missing timestamps and errors do not replace baselines', async (t) => {
+  const r = fixture(a);
+  setup(t, () => Response.json(r));
+  const [first] = await collect(scanChanges([a]));
+  for (const [status, date, kind] of [
+    ['partial', '2026-01-02', 'partial'],
+    ['complete', '2025-12-01', 'stale'],
+    ['complete', undefined, 'stale'],
+    ['failed', undefined, 'error'],
+  ]) {
+    r.quickStatus = status;
+    r.quick.scannedAt = date;
+    const [row] = await collect(scanChanges([a], { previous: [first.checkpoint] }));
+    assert.equal(row.kind, kind);
+    assert(!row.alert);
+    assert(!('checkpoint' in row));
+  }
+});
+test('full scan separates non-monetary changes from quick estimate', async (t) => {
+  const r = fixture(a);
+  setup(t, () => Response.json(r));
+  const [first] = await collect(scanChanges([a], { mode: 'full' }));
+  r.protocols.modules.x.findings.push({ lamports: 1000000 });
+  r.history.nonces.push({});
+  const [change] = await collect(scanChanges([a], { mode: 'full', previous: [first.checkpoint] }));
+  assert.equal(change.kind, 'counts-changed');
+  assert(!change.alert);
+  assert(change.countsChanged);
+  assert.equal(change.deltaLamports, 0n);
+});
+test('rejects corrupted checkpoints, wrong mode and duplicate baselines before scanning', async (t) => {
+  const { sent } = setup(t);
+  const [{ checkpoint: x }] = await collect(scanChanges([a]));
+  for (const previous of [
+    [x, x],
+    [{ ...x, quickGrossLamports: '-123' }],
+    [{ ...x, mode: 'full' }],
+    [{ ...x, scannedAt: 'never' }],
+  ])
+    await assert.rejects(collect(scanChanges([a], { previous })));
+  assert.equal(sent.length, 1);
 });

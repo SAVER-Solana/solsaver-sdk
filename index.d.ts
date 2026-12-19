@@ -153,3 +153,43 @@ export declare function scanMetrics(result: Summary): {
   historyFindingCount: number | null;
   nonceCount: number | null;
 };
+
+/** Private, JSON-compatible aggregate. Contains a public wallet address. */
+export interface ScanCheckpoint {
+  version: 1;
+  mode: 'quick' | 'full';
+  wallet: string;
+  scannedAt: string;
+  quickGrossLamports: string;
+  emptyAccounts: number;
+  excessAccounts: number;
+  historyFindings: number | null;
+  nonces: number | null;
+  protocols: { name: string; findings: number }[];
+}
+export interface ChangeOptions {
+  previous?: readonly ScanCheckpoint[];
+  minIntervalMs?: number;
+  minIncreaseLamports?: bigint;
+}
+export type ChangeItem<T extends Scan = Scan> =
+  | { kind: 'error'; wallet: string; ok: false; alert: false; error: SolsaverError | DOMException }
+  | { kind: 'partial' | 'stale'; wallet: string; ok: true; alert: false; result: T }
+  | {
+      kind: 'first' | 'increase' | 'decrease' | 'counts-changed' | 'unchanged';
+      wallet: string;
+      ok: true;
+      alert: boolean;
+      result: T;
+      checkpoint: ScanCheckpoint;
+      deltaLamports: bigint;
+      countsChanged: boolean;
+    };
+export declare function scanChanges(
+  wallets: readonly string[],
+  options: FullBatchOptions & ChangeOptions,
+): AsyncGenerator<ChangeItem<FullScan>>;
+export declare function scanChanges(
+  wallets: readonly string[],
+  options?: BatchOptions & ChangeOptions,
+): AsyncGenerator<ChangeItem>;

@@ -698,3 +698,146 @@ export function scanMetrics(result) {
     nonceCount: result.history?.nonces.length ?? null,
   };
 }
+
+// Rebuild from an allowlist. Stored observations never authorize a recovery.
+function observation(raw, mode) {
+  const validCount = (n) => Number.isSafeInteger(n) && n >= 0;
+  const invalid = 'INVALID_CHECKPOINT';
+  check(raw?.version === 1 && raw.mode === mode, invalid);
+  const wallet = address(raw.wallet);
+  const { scannedAt, quickGrossLamports, emptyAccounts, excessAccounts, historyFindings, nonces } =
+    raw;
+  check(
+    typeof scannedAt === 'string' &&
+      Number.isFinite(Date.parse(scannedAt)) &&
+      new Date(scannedAt).toISOString() === scannedAt &&
+      Date.parse(scannedAt) <= Date.now() + 60000,
+    invalid,
+  );
+  check(
+    typeof quickGrossLamports === 'string' && /^(0|[1-9][0-9]{0,39})$/.test(quickGrossLamports),
+    invalid,
+  );
+  check(validCount(emptyAccounts) && validCount(excessAccounts), invalid);
+  check(
+    mode === 'full'
+      ? validCount(historyFindings) && validCount(nonces)
+      : historyFindings === null && nonces === null,
+    invalid,
+  );
+  check(
+    Array.isArray(raw.protocols) &&
+      raw.protocols.length <= 1024 &&
+      (mode === 'full' || !raw.protocols.length),
+    invalid,
+  );
+  const names = new Set();
+  const protocols = Array.from(raw.protocols, (p) => {
+    check(
+      typeof p?.name === 'string' &&
+        p.name.length > 0 &&
+        p.name.length <= 256 &&
+        !names.has(p.name) &&
+        validCount(p.findings),
+      invalid,
+    );
+    names.add(p.name);
+    return { name: p.name, findings: p.findings };
+  }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return {
+    version: 1,
+    wallet,
+    mode,
+    scannedAt,
+    quickGrossLamports,
+    emptyAccounts,
+    excessAccounts,
+    historyFindings,
+    nonces,
+    protocols,
+  };
+}
+
+export async function* scanChanges(wallets, options = {}) {
+  const {
+    previous = [],
+    mode = 'quick',
+    minIntervalMs = 0,
+    minIncreaseLamports = 1n,
+    ...rest
+  } = options;
+  check(Array.isArray(wallets) && wallets.length <= 1000, 'INVALID_BATCH');
+  check(Array.isArray(previous) && previous.length <= 1000, 'INVALID_CHECKPOINT');
+  check(mode === 'quick' || mode === 'full', 'INVALID_MODE');
+  check(Number.isSafeInteger(minIntervalMs) && minIntervalMs >= 0, 'INVALID_INTERVAL');
+  check(typeof minIncreaseLamports === 'bigint' && minIncreaseLamports > 0n, 'INVALID_MINIMUM');
+  const byWallet = new Map();
+  for (const raw of previous) {
+    const entry = observation(raw, mode);
+    check(!byWallet.has(entry.wallet), 'DUPLICATE_CHECKPOINT');
+    byWallet.set(entry.wallet, entry);
+  }
+  const now = Date.now();
+  const due = Array.from(new Set(wallets)).filter((wallet) => {
+    const old = byWallet.get(address(wallet));
+    return !old || !minIntervalMs || now - Date.parse(old.scannedAt) >= minIntervalMs;
+  });
+  for await (const item of scanMany(due, { ...rest, mode })) {
+    if (!item.ok) {
+      yield { ...item, kind: 'error', alert: false };
+      continue;
+    }
+    const { wallet, result } = item;
+    const old = byWallet.get(wallet);
+    const time = Date.parse(result.scannedAt);
+    if (
+      !result.complete ||
+      !Number.isFinite(time) ||
+      time > Date.now() + 60000 ||
+      (old && time < Date.parse(old.scannedAt))
+    ) {
+      yield { ...item, kind: result.complete ? 'stale' : 'partial', alert: false };
+      continue;
+    }
+    const current = observation(
+      {
+        version: 1,
+        wallet,
+        mode,
+        scannedAt: new Date(time).toISOString(),
+        quickGrossLamports: result.grossLamports.toString(),
+        emptyAccounts: result.emptyAccounts,
+        excessAccounts: result.excessAccounts,
+        historyFindings: mode === 'full' ? result.history.findings.length : null,
+        nonces: mode === 'full' ? result.history.nonces.length : null,
+        protocols: mode === 'full' ? result.protocols : [],
+      },
+      mode,
+    );
+    const delta = result.grossLamports - BigInt(old?.quickGrossLamports ?? '0');
+    const countsChanged =
+      !!old &&
+      (old.emptyAccounts !== current.emptyAccounts ||
+        old.excessAccounts !== current.excessAccounts ||
+        old.historyFindings !== current.historyFindings ||
+        old.nonces !== current.nonces ||
+        JSON.stringify(old.protocols) !== JSON.stringify(current.protocols));
+    const kind = !old
+      ? 'first'
+      : delta > 0n
+        ? 'increase'
+        : delta < 0n
+          ? 'decrease'
+          : countsChanged
+            ? 'counts-changed'
+            : 'unchanged';
+    yield {
+      ...item,
+      kind,
+      checkpoint: current,
+      deltaLamports: delta,
+      countsChanged,
+      alert: delta >= minIncreaseLamports,
+    };
+  }
+}
