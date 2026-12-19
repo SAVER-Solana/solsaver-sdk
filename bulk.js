@@ -1,0 +1,134 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+
+// Public CLI sources at SAVER-Solana/solsaver-cli bcb7bc75a9dd6ad3a11a231a8db584dc81c72dca.
+const hashes = {
+  authority: '62407f47977c2affefa39cb20e0ee87df08d39ba51a1b63ee0793a3d922da9b6',
+  pricing: '8f87225e287ab82d0eb3ca99101796479280835c317cf027547226f28eccb752',
+  'recipient-authorization': 'f8aef986f706e2c75ea44a13939de8f2d5dae17c19162a6c9f528bfd90ab5a94',
+  solsaver: 'ad30ead25abc9fc01978114ed6388c59b79bef100ea67f83adca383e690e3bc7',
+  verify: 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1',
+};
+async function loadClient(ErrorType) {
+  try {
+    const entry = import.meta.resolve('solsaver-cli/cli/solsaver.mjs');
+    if (!entry.startsWith('file:') || /solsaver(-cli)?\.(m?js|cjs)$/.test(process.argv[1] || ''))
+      throw Error();
+    for (const [file, expected] of Object.entries(hashes)) {
+      const bytes = await readFile(new URL(file + '.mjs', entry));
+      if (createHash('sha256').update(bytes).digest('hex') !== expected) throw Error();
+    }
+    return await import(entry);
+  } catch {
+    throw new ErrorType('CLI_UNAVAILABLE_OR_CHANGED');
+  }
+}
+
+export async function run(job, scope, quote, { signer, approve, rpc, signal }, ErrorType) {
+  const fail = (code) => {
+    throw new ErrorType(code);
+  };
+  let endpoint;
+  try {
+    endpoint = new URL(rpc);
+  } catch {
+    fail('INVALID_RPC');
+  }
+  if (
+    typeof rpc !== 'string' ||
+    endpoint.protocol !== 'https:' ||
+    endpoint.username ||
+    endpoint.password ||
+    endpoint.hostname === 'solsaver.site' ||
+    endpoint.hostname.endsWith('.solsaver.site')
+  )
+    fail('INVALID_RPC');
+  signal?.throwIfAborted();
+  const { claim } = await loadClient(ErrorType);
+  const root = 'https://solsaver.site/api/bulk/' + job.token;
+  const approvedAccounts = Object.freeze(
+    [...scope].map(([account, kind]) => Object.freeze({ account, kind })),
+  );
+  if ((await approve(quote, approvedAccounts)) !== true) fail('APPROVAL_REQUIRED');
+  signal?.throwIfAborted();
+  const used = new Set();
+  let ready = false,
+    refused = false,
+    batches = 0;
+  const guardedSigner = {
+    address: job.wallet,
+    async signTransactions(txs) {
+      signal?.throwIfAborted();
+      if (
+        !ready ||
+        refused ||
+        Date.parse(job.expiresAt) <= Date.now() ||
+        txs.length !== 1 ||
+        signer.address !== job.wallet
+      )
+        fail('SIGNING_REFUSED');
+      ready = false;
+      return signer.signTransactions(txs);
+    },
+  };
+  const fetcher = async (url, init) => {
+    if (signal?.aborted || refused) return Response.json({ error: 'Stopped' }, { status: 403 });
+    const response = await fetch(url, {
+      ...init,
+      redirect: 'error',
+      signal: AbortSignal.any([init.signal, AbortSignal.timeout(30000), ...(signal ? [signal] : [])]),
+    });
+    if (response.ok && (url === root || url === root + '/next')) {
+      const data = await response.clone().json();
+      if (url === root) {
+        if (
+          data.id !== job.id ||
+          data.wallet !== job.wallet ||
+          data.serviceWallet !== job.serviceWallet ||
+          data.serviceFeeBps !== job.serviceFeeBps ||
+          data.states?.blocked
+        )
+          refused = true;
+      } else if (!data.done && !data.waiting) {
+        const plan = data.plan;
+        ready = false;
+        if (
+          ++batches > quote.batches ||
+          !/^[a-f0-9]{48}$/.test(plan?.id) ||
+          !Array.isArray(plan.accounts) ||
+          !plan.accounts.length ||
+          !['token', 'token-excess'].includes(plan.kind)
+        )
+          refused = true;
+        if (!refused)
+          for (const key of plan.accounts) {
+            if (scope.get(key) !== plan.kind || used.has(key)) refused = true;
+            used.add(key);
+          }
+        ready = !refused;
+      }
+      if (refused) return Response.json({ error: 'Scope changed' }, { status: 403 });
+    }
+    return response;
+  };
+  try {
+    return await claim(
+      {
+        job: job.token,
+        keypair: 'local-signer',
+        signer: guardedSigner,
+        rpc,
+        parallel: 1,
+        yes: true,
+        'service-wallet': job.serviceWallet,
+        'max-fee-percent': job.serviceFeeBps / 100,
+      },
+      { fetcher, log: () => {} },
+    );
+  } catch (error) {
+    if (signal?.aborted) signal.throwIfAborted();
+    if (refused) fail('SCOPE_MISMATCH');
+    if (error instanceof ErrorType) throw error;
+    fail('CLAIM_STOPPED_CHECK_STATUS');
+  }
+}

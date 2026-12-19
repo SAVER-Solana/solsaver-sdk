@@ -1,0 +1,137 @@
+import { scan, scanFull } from 'solsaver-sdk';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+const wallet = '11111111111111111111111111111111';
+const serviceWallet = 'So11111111111111111111111111111111111111112';
+const account = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const policy = { maxFeeBps: 1000, minEstimatedNetLamports: 1000000n };
+function setup(t) {
+  const report = {
+    id: 'a'.repeat(48),
+    wallet,
+    quickStatus: 'complete',
+    quick: { complete: true, wallet, accounts: [{ account, status: 'candidate', lamports: 2039280 }] },
+  };
+  const job = {
+    id: 'c'.repeat(48),
+    wallet,
+    token: 'b'.repeat(48),
+    serviceWallet,
+    expired: false,
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+    serviceFeeBps: 1000,
+    batches: 1,
+    transactionVersion: 1,
+    estimate: { grossLamports: 2039280, accounts: 1, close: 1, excess: 0 },
+    done: { accounts: 0, grossLamports: 0, netLamports: 0, serviceLamports: 0 },
+    states: { pending: 1 },
+    failed: { accounts: 0 },
+    skipped: 0,
+  };
+  const config = { network: 'mainnet-beta', bulk: { minAccounts: 1 } };
+  const creates = [];
+  const f = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(init.redirect, 'error');
+    if (url.endsWith('/api/scans')) return Response.json(report);
+    if (url.endsWith('/release')) return Response.json({});
+    if (url.endsWith('/config')) return Response.json(config);
+    if (url.endsWith('/bulk') && init.method === 'GET') return Response.json({ available: false });
+    if (url.endsWith('/bulk')) creates.push(JSON.parse(init.body));
+    else assert(url.endsWith('/api/bulk/' + job.token));
+    return Response.json(job);
+  });
+  return { report, job, config, creates, f };
+}
+test('preparation is opt-in, stable per scan, secret-free when serialized', async (t) => {
+  const { creates, job } = setup(t);
+  const result = await scan(wallet);
+  assert.equal(creates.length, 0);
+  const a = await result.prepareBulk(policy);
+  assert.equal(a.quote.estimatedNetLamports, 1740852n);
+  assert.equal(a.exportClaimCode(), job.token);
+  assert(!JSON.stringify(a, (_, v) => (typeof v === 'bigint' ? String(v) : v)).includes(job.token));
+  await result.prepareBulk(policy);
+  assert.equal(creates[0].requester, creates[1].requester);
+  assert.equal((await a.status()).state, 'pending');
+});
+test('rejects incomplete coverage and impossible or missing policies locally', async (t) => {
+  const { report, creates } = setup(t);
+  const result = await scan(wallet);
+  await assert.rejects(result.prepareBulk(), { code: 'INVALID_FEE_CAP' });
+  await assert.rejects(result.prepareBulk({ ...policy, maxFeeBps: 1001 }), { code: 'INVALID_FEE_CAP' });
+  await assert.rejects(result.prepareBulk({ ...policy, minEstimatedNetLamports: 3000000n }), {
+    code: 'BELOW_MINIMUM',
+  });
+  report.quickStatus = 'partial';
+  await assert.rejects((await scan(wallet)).prepareBulk(policy), { code: 'INCOMPLETE_SCAN' });
+  assert.equal(creates.length, 0);
+});
+test('web fallback cases create no bulk jobs', async (t) => {
+  const { config, creates } = setup(t);
+  const result = await scan(wallet);
+  config.bulk.minAccounts = 2;
+  await assert.rejects(result.prepareBulk(policy), { code: 'BELOW_BULK_THRESHOLD' });
+  config.bulk = { minAccounts: 1, restricted: true };
+  await assert.rejects(result.prepareBulk(policy), { code: 'BULK_NOT_AVAILABLE' });
+  config.bulk = null;
+  await assert.rejects(result.prepareBulk(policy), { code: 'BULK_NOT_AVAILABLE' });
+  assert.equal(creates.length, 0);
+});
+test('fails closed on fee, estimate, account, wallet, and expiry mismatch', async (t) => {
+  const { job } = setup(t);
+  const r = await scan(wallet);
+  await assert.rejects(r.prepareBulk({ ...policy, maxFeeBps: 999 }), { code: 'FEE_LIMIT' });
+  await assert.rejects(r.prepareBulk({ ...policy, minEstimatedNetLamports: 1800000n }), {
+    code: 'BELOW_MINIMUM',
+  });
+  job.estimate.accounts = 2;
+  await assert.rejects(r.prepareBulk(policy), { code: 'SCOPE_MISMATCH' });
+  job.wallet = serviceWallet;
+  await assert.rejects(r.prepareBulk(policy), { code: 'INVALID_JOB' });
+  job.wallet = wallet;
+  job.expired = true;
+  await assert.rejects(r.prepareBulk(policy), { code: 'EXPIRED_JOB' });
+});
+test('no signing without matching wallet, valid RPC and approval', async (t) => {
+  setup(t);
+  const job = await (await scan(wallet)).prepareBulk(policy);
+  const signer = { address: wallet, signTransactions: () => assert.fail() };
+  await assert.rejects(job.execute({}), { code: 'WALLET_MISMATCH' });
+  await assert.rejects(job.execute({ signer }), { code: 'APPROVAL_REQUIRED' });
+  await assert.rejects(job.execute({ signer, approve: () => true, rpc: 'http://rpc.invalid' }), {
+    code: 'INVALID_RPC',
+  });
+});
+test('full scans protect position accounts and incomplete results', async (t) => {
+  const { report } = setup(t);
+  Object.assign(report, {
+    deepStatus: 'complete',
+    history: { status: 'complete', findings: [], nonces: [] },
+    protocols: {
+      status: 'complete',
+      modules: {
+        'meteora-damm-v2-positions': { status: 'complete', findings: [{ nftAccount: account }] },
+      },
+    },
+  });
+  const result = await scanFull(wallet);
+  assert.equal(result.bulkInventory.accounts, 0);
+  report.deepStatus = 'partial';
+  await assert.rejects((await scanFull(wallet)).prepareBulk(policy), { code: 'INCOMPLETE_SCAN' });
+});
+test('reports finalized service and net separately, refuses inconsistent totals', async (t) => {
+  const { job } = setup(t);
+  const bulk = await (await scan(wallet)).prepareBulk(policy);
+  Object.assign(job, {
+    states: { finalized: 1 },
+    complete: true,
+    done: { accounts: 1, grossLamports: 2039280, netLamports: 1830852, serviceLamports: 203428 },
+  });
+  const r = await bulk.status();
+  assert.equal(r.state, 'complete');
+  assert.equal(r.networkLamports, 5000n);
+  job.states = { blocked: 1 };
+  assert.equal((await bulk.status()).state, 'blocked');
+  job.done.netLamports += 9000;
+  await assert.rejects(bulk.status(), { code: 'INVALID_RECEIPT' });
+});

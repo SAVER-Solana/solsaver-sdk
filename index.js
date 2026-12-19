@@ -85,10 +85,10 @@ export function summarize(report) {
   };
 }
 
-async function request(path, body, signal, paged = true) {
+async function request(path, body, signal, paged = true, base = '/api/scans') {
   signal.throwIfAborted();
   try {
-    const response = await fetch(site + '/api/scans' + path, {
+    const response = await fetch(site + base + path, {
       method: body ? 'POST' : 'GET',
       redirect: 'error',
       signal,
@@ -110,6 +110,9 @@ async function request(path, body, signal, paged = true) {
           'SCAN_BUDGET',
           'SCAN_REQUEST_LIMIT',
           'SCAN_TIME_LIMIT',
+          'BULK_NOT_AVAILABLE',
+          'BULK_PAUSED',
+          'BULK_LIMIT',
         ].includes(detail?.code)
       )
         throw new SolsaverError(detail.code, response.status);
@@ -152,6 +155,7 @@ export async function scan(wallet, options = {}) {
         return {
           ...summary,
           createReviewLink: reviewLink(id),
+          ...bulkActions(report, summary.complete),
         };
       }
       if (['failed', 'interrupted'].includes(report.quickStatus)) throw new SolsaverError('SCAN_FAILED');
@@ -228,6 +232,7 @@ function fullResult(report, reused) {
     },
     modules,
     createReviewLink: reviewLink(report.id),
+    ...bulkActions(report, complete),
   };
 }
 
@@ -289,6 +294,9 @@ export async function scanFull(wallet, options = {}) {
           check(
             report.canResume !== false && !(Date.parse(report.deadlineAt) <= Date.now()),
             'SCAN_TIME_LIMIT',
+            'BULK_NOT_AVAILABLE',
+            'BULK_PAUSED',
+            'BULK_LIMIT',
           );
           const link = await reviewLink(id)({ signal });
           prompted = true;
@@ -340,4 +348,188 @@ export async function scanFull(wallet, options = {}) {
     if (id)
       await request('/' + id + '/release', { clientId }, AbortSignal.timeout(1500)).catch(() => {});
   }
+}
+
+// Snapshot the permitted account actions before returning mutable results to callers.
+function bulkActions(report, complete) {
+  const { id, wallet } = report;
+  const requester = randomUUID();
+  const scope = new Map();
+  const protectedAccounts = new Set(
+    (report.protocols?.modules?.['meteora-damm-v2-positions']?.findings ?? []).map((f) => f.nftAccount),
+  );
+  const seen = new Set();
+  const rows = [
+    ...report.quick.accounts,
+    ...(report.history?.findings ?? []).filter((f) => f.type === 'token-account'),
+  ];
+  let gross = 0n,
+    close = 0;
+  for (const row of rows) {
+    const key = row.account;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (protectedAccounts.has(key) || row.isNative || row.tokenOwnerMatches === false) continue;
+    if (
+      row.status === 'candidate' &&
+      row.closeAuthorityMatches !== false &&
+      !row.closureBlocked &&
+      row.lamports > 0
+    ) {
+      scope.set(address(key), 'token');
+      gross += money(row.lamports);
+      close++;
+    } else if (row.status !== 'candidate' && row.excessEligible === true && row.excessLamports > 0) {
+      scope.set(address(key), 'token-excess');
+      gross += money(row.excessLamports);
+    }
+  }
+  const inventory = Object.freeze({
+    wallet,
+    accounts: scope.size,
+    close,
+    excess: scope.size - close,
+    grossLamports: gross,
+  });
+  let creating = false,
+    running = false;
+  return {
+    bulkInventory: inventory,
+    async prepareBulk({ maxFeeBps, minEstimatedNetLamports, timeoutMs, signal } = {}) {
+      check(complete, 'INCOMPLETE_SCAN');
+      check(Number.isInteger(maxFeeBps) && maxFeeBps >= 0 && maxFeeBps <= 1000, 'INVALID_FEE_CAP');
+      check(
+        typeof minEstimatedNetLamports === 'bigint' && minEstimatedNetLamports > 0n,
+        'INVALID_MINIMUM',
+      );
+      check(scope.size > 0 && gross >= minEstimatedNetLamports, 'BELOW_MINIMUM');
+      check(!creating, 'BULK_BUSY');
+      creating = true;
+      try {
+        const timeout = deadline({ timeoutMs, signal });
+        const config = await request('', undefined, timeout, false, '/api/config');
+        const bulk = config?.bulk;
+        check(
+          config?.network === 'mainnet-beta' &&
+            Number.isSafeInteger(bulk?.minAccounts) &&
+            bulk.minAccounts > 0,
+          'BULK_NOT_AVAILABLE',
+        );
+        check(scope.size >= bulk.minAccounts, 'BELOW_BULK_THRESHOLD');
+        const path = '/' + id + '/bulk';
+        if (bulk.restricted)
+          check((await request(path, undefined, timeout))?.available === true, 'BULK_NOT_AVAILABLE');
+        const job = await request(path, { requester }, timeout);
+        check(
+          isId(job?.token) && isId(job.id) && job.wallet === wallet && job.transactionVersion === 1,
+          'INVALID_JOB',
+        );
+        check(address(job.serviceWallet) !== wallet, 'INVALID_RECIPIENT');
+        check(job.expired === false && Date.parse(job.expiresAt) > Date.now(), 'EXPIRED_JOB');
+        const { estimate: e, serviceFeeBps: bps, batches } = job;
+        check(
+          e?.accounts === scope.size &&
+            e.close === close &&
+            e.excess === scope.size - close &&
+            money(e.grossLamports) === gross &&
+            Number.isSafeInteger(batches) &&
+            batches > 0 &&
+            batches <= scope.size,
+          'SCOPE_MISMATCH',
+        );
+        check(Number.isSafeInteger(bps) && bps >= 0 && bps <= maxFeeBps, 'FEE_LIMIT');
+        // Allow for the CLI's full priority ceiling and base cost for each planned transaction.
+        const reserve = 105000n * BigInt(batches);
+        const estimatedNet = ((gross - reserve) * BigInt(10000 - bps)) / 10000n;
+        check(estimatedNet >= minEstimatedNetLamports, 'BELOW_MINIMUM');
+        const quote = Object.freeze({
+          ...inventory,
+          batches,
+          serviceFeeBps: bps,
+          networkReserveLamports: reserve,
+          estimatedNetLamports: estimatedNet,
+          expiresAt: job.expiresAt,
+          serviceWallet: job.serviceWallet,
+        });
+
+        return Object.freeze({
+          quote,
+          accounts: Object.freeze([...scope].map(([account, kind]) => Object.freeze({ account, kind }))),
+          exportClaimCode: () => job.token,
+          async status(options = {}) {
+            const data = await request(
+              '/' + job.token,
+              undefined,
+              deadline(options),
+              false,
+              '/api/bulk',
+            );
+            return receipt(data, job);
+          },
+          async execute(options) {
+            check(!running, 'BULK_BUSY');
+            check(complete && Date.parse(job.expiresAt) > Date.now(), 'EXPIRED_JOB');
+            check(
+              options?.signer?.address === wallet &&
+                typeof options.signer.signTransactions === 'function',
+              'WALLET_MISMATCH',
+            );
+            check(typeof options.approve === 'function', 'APPROVAL_REQUIRED');
+            running = true;
+            try {
+              const { run } = await import('./bulk.js');
+              return receipt(await run(job, scope, quote, options, SolsaverError), job);
+            } finally {
+              running = false;
+            }
+          },
+        });
+      } finally {
+        creating = false;
+      }
+    },
+  };
+}
+
+function receipt(data, job) {
+  check(
+    data?.id === job.id &&
+      data.wallet === job.wallet &&
+      data.serviceWallet === job.serviceWallet &&
+      data.serviceFeeBps === job.serviceFeeBps &&
+      data.done &&
+      data.states &&
+      data.failed,
+    'INVALID_RECEIPT',
+  );
+  const { done, states, skipped, failed } = data;
+  const gross = money(done.grossLamports),
+    net = money(done.netLamports),
+    service = money(done.serviceLamports);
+  check(
+    net + service <= gross &&
+      service * 10000n <= (net + service) * BigInt(job.serviceFeeBps) &&
+      [done.accounts, skipped, failed.accounts].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+      done.accounts + skipped + failed.accounts <= job.estimate.accounts,
+    'INVALID_RECEIPT',
+  );
+  const state = states.blocked
+    ? 'blocked'
+    : states.pending || states.preparing || states.prepared || states.submitted
+      ? 'pending'
+      : skipped || failed.accounts
+        ? 'partial'
+        : data.complete === true && done.accounts === job.estimate.accounts
+          ? 'complete'
+          : 'pending';
+  return {
+    state,
+    finalizedAccounts: done.accounts,
+    skipped,
+    failedAccounts: failed.accounts,
+    grossLamports: gross,
+    netLamports: net,
+    serviceLamports: service,
+    networkLamports: gross - net - service,
+  };
 }

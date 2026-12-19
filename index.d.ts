@@ -20,6 +20,8 @@ export interface Summary {
   protocols: { name: string; status: string; findings: number }[];
 }
 export interface Scan extends Summary {
+  readonly bulkInventory: BulkInventory;
+  prepareBulk(policy: BulkPolicy): Promise<BulkJob>;
   /** Private one-time link. expiresAt is Unix time in milliseconds. */
   createReviewLink(options?: Options): Promise<{ url: string; expiresAt: number }>;
 }
@@ -63,3 +65,53 @@ export interface FullScan extends Scan {
 }
 /** Request full engine coverage. Monetary totals still cover quick inventory only. */
 export declare function scanFull(wallet: string, options?: FullOptions): Promise<FullScan>;
+
+export interface BulkInventory {
+  readonly wallet: string;
+  readonly accounts: number;
+  readonly close: number;
+  readonly excess: number;
+  readonly grossLamports: bigint;
+}
+export interface BulkPolicy extends Options {
+  /** Maximum service fee in basis points, 0 to 1000. */
+  maxFeeBps: number;
+  /** Positive estimate threshold. Actual settlement depends on chain state. */
+  minEstimatedNetLamports: bigint;
+}
+export interface BulkQuote extends BulkInventory {
+  readonly batches: number;
+  readonly serviceFeeBps: number;
+  readonly networkReserveLamports: bigint;
+  readonly estimatedNetLamports: bigint;
+  readonly expiresAt: string;
+  readonly serviceWallet: string;
+}
+export interface BulkAccount {
+  readonly account: string;
+  readonly kind: 'token' | 'token-excess';
+}
+export interface BulkReceipt {
+  state: 'complete' | 'pending' | 'partial' | 'blocked';
+  finalizedAccounts: number;
+  failedAccounts: number;
+  skipped: number;
+  grossLamports: bigint;
+  serviceLamports: bigint;
+  netLamports: bigint;
+  networkLamports: bigint;
+}
+export interface BulkJob {
+  readonly quote: BulkQuote;
+  readonly accounts: readonly BulkAccount[];
+  /** Secret capability for the official CLI. Never log it. */
+  exportClaimCode(): string;
+  status(options?: Options): Promise<BulkReceipt>;
+  /** Live mainnet only. Pass a local Solana Kit signer and an explicit approval policy. */
+  execute(options: {
+    signer: { readonly address: string; signTransactions: Function };
+    rpc: string;
+    approve: (quote: BulkQuote, accounts: readonly BulkAccount[]) => boolean | Promise<boolean>;
+    signal?: AbortSignal;
+  }): Promise<BulkReceipt>;
+}

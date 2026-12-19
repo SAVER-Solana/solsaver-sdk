@@ -2,13 +2,69 @@
 
 Check a public Solana address for potential SOL refunds from empty token accounts and excess rent. Use the result in a Node.js trading bot, wallet dashboard or monitoring service. When the owner wants to proceed, open the same report in [SOLSAVER](https://solsaver.site/) for review.
 
-**JavaScript and TypeScript · Node.js 22+ · ESM · Zero runtime dependencies**
+**JavaScript and TypeScript · Node.js 22+ · ESM · No dependencies for scanning**
 
 ## Install from GitHub
 
 ```sh
-npm install github:SAVER-Solana/solsaver-sdk#v0.2.0
+npm install github:SAVER-Solana/solsaver-sdk#sdk-v0.3.0
 ```
+
+## Choose the recovery path
+
+| Use case | Start here | Approval |
+| --- | --- | --- |
+| Wallet or dashboard | `scan()` then `createReviewLink()` on demand | Wallet owner in the web app |
+| History and protocol findings | `scanFull()` | Human verification when required, then wallet review |
+| Large trading wallets | `prepareBulk()` then optional `execute()` | Your own local signer and explicit policy |
+
+See the [routing example](examples/route.mjs). Quick scans can miss historical or protocol findings. Use full scanning when that coverage matters. Do not run a new full scan on every trade.
+
+## Quote a bulk recovery
+
+Use only for a wallet you operate. Preparation creates a server job and does not sign. The server decides eligibility, minimum account count and volume pricing. Both scan methods expose the same interface. Limited coverage disables preparation.
+
+```js
+import { scan } from 'solsaver-sdk'
+
+const report = await scan(process.argv[2])
+const job = await report.prepareBulk({
+  maxFeeBps: 1000,                     // maximum 10% service fee
+  minEstimatedNetLamports: 10_000_000n // require an estimated 0.01 SOL after reserve
+})
+console.log(job.quote.serviceFeeBps, job.quote.estimatedNetLamports.toString())
+```
+
+The quote covers eligible empty token accounts and excess token-account rent. Review other findings in the web app. The estimate reserves 105,000 lamports per planned batch for base and priority fees, then applies the quoted service rate. Actual cost and proceeds depend on execution. The minimum filters the estimate only. Skips, retries and changed account state can affect settlement. The SDK adds no fee.
+
+For `BELOW_BULK_THRESHOLD` or `BULK_NOT_AVAILABLE`, offer private web review. On `FEE_LIMIT` or `BELOW_MINIMUM`, stop. Never switch automatically to another fee policy. Store `job.exportClaimCode()` in a secret store for [CLI](https://github.com/SAVER-Solana/solsaver-cli) status and recovery after a restart. Never print it.
+
+## Optional mainnet execution for operators
+
+**This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. Install the exact optional CLI source alongside the SDK and commit your lockfile.
+
+```sh
+npm install github:SAVER-Solana/solsaver-cli#bcb7bc75a9dd6ad3a11a231a8db584dc81c72dca
+```
+
+Provide a Solana Kit compatible signer you control. The approval callback must return exactly `true`. Use an independent account-to-action map created by the operator. This example also requires a separate approval function from your application.
+
+```js
+async function runApprovedJob(job, signer, rpc, allowed, confirmReview) {
+  return job.execute({
+    signer, rpc,
+    async approve(quote, accounts) {
+      if (quote.wallet !== signer.address || quote.serviceFeeBps > 1000) return false
+      if (!accounts.every(a => allowed.get(a.account) === a.kind)) return false
+      return await confirmReview(quote, accounts)
+    }
+  })
+}
+```
+
+Actions are `token` for closing empty accounts and `token-excess` for withdrawing excess rent. Use a trusted independent HTTPS RPC. Each batch passes the CLI checks before signing. Execution is sequential. Run one worker per job. The SDK stops on unexpected accounts, duplicate actions or changed rates. Keep the entry script name distinct from `solsaver.js` and `solsaver-cli.js` to avoid the CLI entry point.
+
+Check `await job.status()` after an interruption. Any signed batch may already have landed. States are `pending`, `partial`, `blocked` and `complete`. Check receipts before resuming. A blocked settlement requires investigation. The service reports finalized proceeds in `netLamports`, `serviceLamports` and `networkLamports`. These figures exclude costs of failed attempts. Bigints must be converted to strings for JSON.
 
 ## Full scan with history and protocol checks
 
@@ -64,7 +120,7 @@ const { url, expiresAt } = await result.createReviewLink()
 
 Show the link only to that owner. Anyone holding it can open the report once. Keep it out of logs, bots in shared channels and link previews. The expiry is Unix time in milliseconds. Server restarts can invalidate the link earlier. Request a new scan if the report expires.
 
-The wallet owner reviews the current eligibility, fees and simulation in SOLSAVER and approves any recovery there. The SDK cannot sign, move funds or execute automatic claims. For local bulk recovery with an existing keypair, see the [CLI](https://github.com/SAVER-Solana/solsaver-cli).
+The wallet owner reviews the current eligibility, fees and simulation in SOLSAVER and approves any recovery there. This web flow does not require a local signer. For local bulk recovery with an existing keypair, see the [CLI](https://github.com/SAVER-Solana/solsaver-cli).
 
 ## Inspect a full report offline
 
@@ -78,7 +134,7 @@ node examples/report.mjs ./solsaver-report.json
 
 ## Operating limits
 
-Use a server-side Node.js process. Avoid exposing unrestricted scan routes. Cache repeated requests, limit concurrency and stop on HTTP 429. Scans use the existing SOLSAVER service limits. No automatic retries or background schedules are installed.
+Use a server-side Node.js process. Avoid exposing unrestricted scan routes. Cache repeated requests, limit concurrency and stop on HTTP 429. Scans use the existing SOLSAVER service limits. Scans have no automatic retry schedule. The optional CLI can retry transient requests during execution.
 
 Quick scans and review links accept `{ signal, timeoutMs }`. Default timeout is 60 seconds, maximum 300 seconds. Releasing the viewer can take up to 1.5 seconds more. Handle AbortError and TimeoutError separately. SolsaverError exposes `code` and optional HTTP `status`. Handle RATE_LIMITED, HTTP_ERROR, NETWORK_ERROR and SCAN_FAILED as unavailable results. Reject invalid reports and wallet mismatches.
 
