@@ -4,10 +4,18 @@ Check a public Solana address for potential SOL refunds from empty token account
 
 **JavaScript and TypeScript · Node.js 22+ · ESM · No dependencies for scanning**
 
-## Install from GitHub
+## Install
+
+[Available on npm](https://www.npmjs.com/package/solsaver-sdk).
 
 ```sh
-npm install github:SAVER-Solana/solsaver-sdk#sdk-v0.3.0
+npm install solsaver-sdk
+```
+
+For a reproducible installation, pin `solsaver-sdk@0.3.0` and commit your lockfile. Alternatively, install the corresponding source from GitHub:
+
+```sh
+npm install github:SAVER-Solana/solsaver-sdk#38a7ab848b8236a0d1e0d19e6cf4730062674bb0
 ```
 
 ## Choose the recovery path
