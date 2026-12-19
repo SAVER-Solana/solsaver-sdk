@@ -6,7 +6,7 @@ Scan public Solana addresses from Node.js and TypeScript. Use quick scans for to
 
 ## Install
 
-[View on npm](https://www.npmjs.com/package/solsaver-sdk)
+[Developer quickstart](https://solsaver.site/developer) · [View on npm](https://www.npmjs.com/package/solsaver-sdk)
 
 ```sh
 npm install solsaver-sdk@0.5.0
