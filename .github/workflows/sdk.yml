@@ -18,5 +18,5 @@ jobs:
       - run: npm test
       - run: npm install --prefix "$RUNNER_TEMP/check" --ignore-scripts --no-audit --no-fund typescript@5.9.3
       - run: node test/verify-package.mjs "$RUNNER_TEMP/check/node_modules/.bin/tsc"
-      - run: node --test tools/telegram.test.mjs
+      - run: node --test tools/*.test.mjs
       - run: node --check tools/autopilot.mjs && node --check tools/python/solsaver/bridge.mjs

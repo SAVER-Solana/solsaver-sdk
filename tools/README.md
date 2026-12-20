@@ -31,3 +31,9 @@ Commands are /scan ADDRESS, /fullscan ADDRESS, /watch ADDRESS, /history, /stop, 
 ## Tests
 
 Run `node --test tools/telegram.test.mjs` and, from tools/python after installing requirements, `python -m unittest`. Tests use simulated responses and do not send messages.
+
+## Route small wallets to an owner review
+
+Use [recovery-route.mjs](./recovery-route.mjs) on your server with a complete SDK result. Supply the current cleanup rate and minimum account count from SOLSAVER's public config, recent activity from your own records, an operator fee cap, a minimum net and a conservative network reserve. The helper estimates eligible token-account proceeds only. It deliberately uses the base cleanup rate even if a volume discount might apply.
+
+For `web`, offer the owner an explicit review. Only call `review({consentToAttribution:true})` after obtaining permission and scanning with a key. Review URLs are private. An `inspect` result only indicates additional inventory that needs investigation. Web review has its own live prices and is never authorized by the local routing estimate. For `bulk-review`, call `prepare()` only when requested. Check the returned quote and local policy again. Never change the route automatically after a policy failure.
