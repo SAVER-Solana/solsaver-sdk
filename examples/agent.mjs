@@ -37,13 +37,14 @@ try {
       process.exitCode = 1;
       continue;
     }
-    if (item.alert || item.countsChanged || item.kind === 'first')
+    if (item.alert || item.findingsChanged || item.countsChanged || item.kind === 'first')
       console.log(
         JSON.stringify({
           index,
           kind: item.kind,
           alert: item.alert,
           countsChanged: item.countsChanged,
+          findingsChanged: item.findingsChanged,
           quickDeltaLamports: item.deltaLamports.toString(),
           protocolFindings: item.result.protocols.reduce((n, p) => n + p.findings, 0),
         }),

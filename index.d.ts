@@ -20,6 +20,14 @@ export interface Summary {
   protocols: { name: string; status: string; findings: number }[];
 }
 export interface Scan extends Summary {
+  readonly recoverySummary: {
+    readonly complete: boolean;
+    readonly bulkCandidateAccounts: number;
+    readonly bulkGrossLamports: string;
+    readonly protocolRows: number;
+    readonly historyRows: number | null;
+    readonly quoteRequired: true;
+  };
   readonly bulkInventory: BulkInventory;
   prepareBulk(policy: BulkPolicy): Promise<BulkJob>;
   /** Private one-time link. expiresAt is Unix time in milliseconds. */
@@ -53,6 +61,13 @@ export interface FullOptions extends ScanOptions {
 }
 export type Finding = Record<string, unknown>;
 export interface FullScan extends Scan {
+  coverage: {
+    supported: boolean;
+    expected: number;
+    received: number;
+    missingModules: string[];
+    incompleteModules: string[];
+  };
   quickComplete: boolean;
   deepStatus: 'complete' | 'partial' | 'paused';
   stopReason: string | null;
@@ -107,6 +122,16 @@ export interface BulkReceipt {
   networkLamports: bigint;
 }
 export interface BulkJob {
+  readonly estimate: {
+    readonly scope: 'bulk';
+    readonly grossLamports: string;
+    readonly estimatedServiceLamports: string;
+    readonly estimatedNetLamports: string;
+    readonly networkReserveLamports: string;
+    readonly accounts: number;
+    readonly batches: number;
+    readonly serviceFeeBps: number;
+  };
   readonly quote: BulkQuote;
   readonly accounts: readonly BulkAccount[];
   /** Secret capability for the official CLI. Never log it. */
@@ -161,6 +186,7 @@ export declare function scanMetrics(result: Summary): {
 
 /** Private, JSON-compatible aggregate. Contains a public wallet address. */
 export interface ScanCheckpoint {
+  fingerprint?: string;
   version: 1;
   mode: 'quick' | 'full';
   wallet: string;
@@ -181,7 +207,7 @@ export type ChangeItem<T extends Scan = Scan> =
   | { kind: 'error'; wallet: string; ok: false; alert: false; error: SolsaverError | DOMException }
   | { kind: 'partial' | 'stale'; wallet: string; ok: true; alert: false; result: T }
   | {
-      kind: 'first' | 'increase' | 'decrease' | 'counts-changed' | 'unchanged';
+      kind: 'first' | 'increase' | 'decrease' | 'counts-changed' | 'findings-changed' | 'unchanged';
       wallet: string;
       ok: true;
       alert: boolean;
@@ -189,6 +215,7 @@ export type ChangeItem<T extends Scan = Scan> =
       checkpoint: ScanCheckpoint;
       deltaLamports: bigint;
       countsChanged: boolean;
+      findingsChanged: boolean;
     };
 export declare function scanChanges(
   wallets: readonly string[],
@@ -223,3 +250,19 @@ export interface ApprovalPolicy {
 export declare function createBulkApproval(
   policy: ApprovalPolicy,
 ): (quote: BulkQuote, accounts: readonly BulkAccount[]) => boolean;
+export declare const expectedModules: readonly string[];
+export interface SmartOptions extends FullOptions {
+  previousFull?: ScanCheckpoint;
+  fullIntervalMs?: number;
+  activityChanged?: boolean;
+  fullBudgetAvailable?: boolean;
+}
+export declare function scanSmart(
+  wallet: string,
+  options?: SmartOptions,
+): Promise<
+  { reason: 'baseline' | 'activity' | 'interval' | 'recent' } & (
+    | { mode: 'full'; result: FullScan; checkpoint?: ScanCheckpoint; fullDeferred: false }
+    | { mode: 'quick'; result: Scan; fullDeferred: boolean }
+  )
+>;

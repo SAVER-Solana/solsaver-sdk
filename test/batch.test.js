@@ -1,3 +1,6 @@
+import { expectedModules } from 'solsaver-sdk';
+const emptyModules = () =>
+  Object.fromEntries(expectedModules.map((name) => [name, { status: 'complete', findings: [] }]));
 import { scanChanges, scanMany, scanMetrics, scanFull, scan } from 'solsaver-sdk';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +25,10 @@ function fixture(wallet) {
     },
     deepStatus: 'complete',
     history: { status: 'complete', nonces: [], findings: [{ private: 'secret' }] },
-    protocols: { status: 'complete', modules: { x: { status: 'complete', findings: [] } } },
+    protocols: {
+      status: 'complete',
+      modules: { x: { status: 'complete', findings: [] }, ...emptyModules() },
+    },
   };
 }
 function setup(t, handler = ({ wallet }) => Response.json(fixture(wallet))) {
@@ -250,4 +256,57 @@ test('authorized full scans stop on key denial and never retry anonymously', asy
   assert.equal((await it.next()).value.error.code, 'INTEGRATION_DENIED');
   await assert.rejects(it.next(), { code: 'BATCH_STOPPED' });
   assert.equal(f.mock.callCount(), 1);
+});
+import { scanSmart } from 'solsaver-sdk';
+test('missing module, updated server manifest and unknown version cannot pass as complete', async (t) => {
+  const r = fixture(a);
+  setup(t, () => Response.json(r));
+  delete r.protocols.modules['jupiter-dca'];
+  const out = await scanFull(a);
+  assert(!out.complete);
+  assert.deepEqual(out.coverage.missingModules, ['jupiter-dca']);
+  await assert.rejects(out.prepareBulk(), { code: 'INCOMPLETE_SCAN' });
+  r.protocols.modules = emptyModules();
+  r.moduleRegistry = { version: 1, names: [...expectedModules, 'future'] };
+  assert(!(await scanFull(a)).complete);
+  r.moduleRegistry = { version: 2, names: expectedModules };
+  assert(!(await scanFull(a)).complete);
+});
+test('same-count changes are surfaced without adding protocol balances to SOL', async (t) => {
+  const r = fixture(a);
+  r.quick.accounts = [];
+  const list = r.protocols.modules['pump-creator-fees'].findings;
+  list.push({ lamports: 50000000 }, { lamports: 2 });
+  setup(t, () => Response.json(r));
+  const [first] = await collect(scanChanges([a], { mode: 'full' }));
+  list.reverse();
+  list[0].slot = 123;
+  const [same] = await collect(scanChanges([a], { mode: 'full', previous: [first.checkpoint] }));
+  assert.equal(same.kind, 'unchanged');
+  list[1].lamports = 120000000;
+  const [next] = await collect(scanChanges([a], { mode: 'full', previous: [first.checkpoint] }));
+  assert.equal(next.kind, 'findings-changed');
+  assert(next.findingsChanged);
+  assert(!next.alert);
+  assert.equal(next.deltaLamports, 0n);
+  assert.equal(next.result.recoverySummary.bulkGrossLamports, '0');
+});
+test('smart scans schedule one request per decision even for empty quick inventory', async (t) => {
+  const { sent } = setup(t, ({ wallet }) => {
+    const r = fixture(wallet);
+    r.quick.accounts = [];
+    r.quick.scannedAt = new Date().toISOString();
+    return Response.json(r);
+  });
+  const first = await scanSmart(a);
+  assert(first.checkpoint);
+  const previousFull = first.checkpoint;
+  assert.equal((await scanSmart(a, { previousFull })).mode, 'quick');
+  assert.equal((await scanSmart(a, { previousFull, activityChanged: true })).mode, 'full');
+  assert((await scanSmart(a, { fullBudgetAvailable: false })).fullDeferred);
+  await assert.rejects(scanSmart(b, { previousFull }), { code: 'WALLET_MISMATCH' });
+  assert.deepEqual(
+    sent.map((x) => x.deep),
+    [true, false, true, false],
+  );
 });

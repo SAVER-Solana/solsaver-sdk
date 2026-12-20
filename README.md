@@ -1,16 +1,64 @@
 # SOLSAVER SDK
 
-Scan public Solana addresses from Node.js and TypeScript. Use quick scans for token-account rent or full scans for history, nonce accounts and protocol findings. Deliver a private review link to the wallet owner when requested. Scanning requires no signing key.
+Scan Solana wallets for recoverable account rent, inspect history and 40 scan modules, and monitor changes from a trading bot, agent or dashboard. A public address is enough to start. Signing is separate and optional.
 
-**Node.js 22+ · ESM · No runtime dependencies for scanning**
+[Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
-## Install
+## First scan
 
-[Developer quickstart](https://solsaver.site/developer) · [View on npm](https://www.npmjs.com/package/solsaver-sdk)
+Use Node.js 22+ and ES modules. Scanning has no runtime dependencies.
 
 ```sh
-npm install solsaver-sdk@0.6.0
+npm install solsaver-sdk@0.7.0
 ```
+
+Save as `scan.mjs` and run `node scan.mjs PUBLIC_ADDRESS`.
+
+```js
+import { scan } from 'solsaver-sdk'
+
+const report = await scan(process.argv[2])
+console.log(report.recoverySummary)
+if (!report.complete) process.exitCode = 2
+```
+
+Example output for one empty token account (illustrative, before fees):
+
+```json
+{"complete":true,"bulkCandidateAccounts":1,"bulkGrossLamports":"2039280","protocolRows":0,"historyRows":null,"quoteRequired":true}
+```
+
+## Pick a scan
+
+| Method | What it requests | When to use it |
+| --- | --- | --- |
+| scan | SPL Token and Token-2022 inventory | Frequent low-cost checks |
+| scanFull | Current inventory, history, nonce accounts and protocol modules | Initial review and deep discovery |
+| scanSmart | One full or quick request selected locally | Scheduled checks with a saved full checkpoint |
+
+Full scans include checks for Jupiter, Raydium, Kamino, Jito, Meteora, Pump.fun, staking, NFT bids and more. See [the module list](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/modules.js). Coverage varies. A finding may require further review or have no available claim.
+
+## Smart Scan
+
+```js
+import { scanSmart } from 'solsaver-sdk'
+
+export async function checkWallet(wallet, previousFull, activityChanged, fullBudgetAvailable) {
+  return scanSmart(wallet, {
+    previousFull, activityChanged, fullBudgetAvailable,
+    integrationKey: process.env.SOLSAVER_INTEGRATION_KEY
+  })
+}
+```
+
+Start without previousFull, then persist each returned checkpoint privately per wallet. A missing checkpoint, reported activity or a full snapshot at least 24 hours old triggers full discovery, even with zero quick SOL. Set fullIntervalMs to adjust the interval. Activity and budget are caller inputs. With fullBudgetAvailable false, inspect fullDeferred. Server limits still apply and a recent report may be reused. This never silently retries rejected full requests. For interactive verification, see [smart.mjs](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/examples/smart.mjs).
+
+## Read results safely
+
+- Full results expose coverage.missingModules and coverage.incompleteModules. An unknown registry version or missing required module prevents complete status. Partial reports cannot prepare automatic bulk jobs.
+- recoverySummary shows deduplicated bulk candidate gross in decimal lamports. Protocol and history rows can overlap and are never added as money. Zero bulk value does not rule out other findings.
+- After prepareBulk, job.estimate shows the modeled service fee, network reserve and net in decimal lamports for eligible bulk actions only. Actual proceeds require a finalized receipt. No all-protocol net amount is inferred.
+- Full scanChanges checkpoints now hash finding content. Watch findingsChanged for same-count changes, including the new findings-changed event. This is a review signal, not proof of profit. alert retains its quick-only threshold. Old checkpoints establish a fingerprint on the first new complete pass.
 
 ## Authorized automation
 
@@ -28,7 +76,7 @@ if (!report.complete) process.exitCode = 2
 
 Pass integrationKey to scan, scanFull, scanMany or scanChanges. Each authorized scan request counts toward the shared UTC daily allowance, including reused results and attempts that fail after admission. Ordinary rate limits, budgets and bulk eligibility remain in force. Stop on INTEGRATION_DENIED, INTEGRATION_LIMIT or INTEGRATION_UNAVAILABLE. Do not retry anonymously. The key grants no signing rights.
 
-The [agent example](examples/agent.mjs) runs once per invocation, uses private local checkpoints and emits JSON Lines with zero-based wallet indices for first observations, threshold alerts and changed counts. Use one worker per private directory. Failed or stale observations keep the last complete checkpoint. Monitor stderr and exit status.
+The [agent example](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/examples/agent.mjs) runs once per invocation, uses private local checkpoints and emits JSON Lines with zero-based wallet indices for first observations, threshold alerts and changed counts. Use one worker per private directory. Failed or stale observations keep the last complete checkpoint. Monitor stderr and exit status.
 
 ## Operator policy and restart checks
 
@@ -52,7 +100,7 @@ For an operator-owned wallet, supply wallet, independently verified serviceWalle
 
 ## Monitor changes and resume interrupted runs
 
-Use `scanChanges()` in your own scheduled job. Run the [monitor example](examples/monitor.mjs) from a private working directory with Node.js 22 or later. From a clone, use `node examples/monitor.mjs PUBLIC_ADDRESS ANOTHER_PUBLIC_ADDRESS`. It makes one pass and exits. Run it again with the same wallet list to resume. No background service starts.
+Use `scanChanges()` in your own scheduled job. Run the [monitor example](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/examples/monitor.mjs) from a private working directory with Node.js 22 or later. From a clone, use `node examples/monitor.mjs PUBLIC_ADDRESS ANOTHER_PUBLIC_ADDRESS`. It makes one pass and exits. Run it again with the same wallet list to resume. No background service starts.
 
 ```js
 import { scanChanges } from 'solsaver-sdk'
@@ -75,7 +123,7 @@ export async function monitor(wallets, previous, save, notifyOwner) {
 
 - Supply your own private storage and notification callbacks. Save one checkpoint per wallet and mode. The example replaces a local file after each completed wallet. Use one writer, keep the file outside source control and pass the entire watchlist each run. For multiple workers use a database with idempotent notification delivery. A crash between notification and save can repeat an alert.
 - A checkpoint includes the public wallet address, quick scan time, counts and gross estimate as a decimal string. Treat it as private. No signing key, claim code, review URL or raw finding is required. Use only trusted state. Checkpoints cannot authorize transactions.
-- `first` compares with zero. Later events are `increase`, `decrease`, `counts-changed` or `unchanged`. The default threshold is one lamport versus the previous complete observation. Small changes do not accumulate across saved checkpoints. The comparison covers aggregate counts and amounts, so equal-value account substitutions may go undetected.
+- `first` compares with zero. Later events are `increase`, `decrease`, `counts-changed` or `unchanged`. The default threshold is one lamport versus the previous complete observation. Small changes do not accumulate across saved checkpoints. Quick mode compares aggregate counts and amounts. Full mode also compares finding content, ignoring order of rows and common scan timestamps.
 - `alert` applies only to quick gross increases before fees. Full mode tracks changes in protocol, history and nonce counts separately via `countsChanged`. These findings may overlap. Use `mode: 'full'` with the same human check options as scanMany and a separate set of checkpoints.
 - `partial`, `error` and `stale` events have no replacement checkpoint. Keep the old one. Missing or invalid times, older quick snapshots and times more than a minute ahead are stale. Equal timestamps can contain revised findings. The interval uses the server's quick scan time, including for reused scans. Default interval is zero. Skipped wallets make no request and yield no event.
 - A resume starts a fresh request for each due wallet. It cannot resume inside a scan. Batch limits and exceptions below still apply. Handle `BATCH_STOPPED` before scheduling another pass.
@@ -120,7 +168,7 @@ try {
 | History and protocol findings | `scanFull()` | Human verification when required, then wallet review |
 | Large trading wallets | `prepareBulk()` then optional `execute()` | Your own local signer and explicit policy |
 
-See the [routing example](examples/route.mjs). Quick scans can miss historical or protocol findings. Use full scanning when that coverage matters. Do not run a new full scan on every trade.
+See the [routing example](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/examples/route.mjs). Quick scans can miss historical or protocol findings. Use full scanning when that coverage matters. Do not run a new full scan on every trade.
 
 ## Quote a bulk recovery
 

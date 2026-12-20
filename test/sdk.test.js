@@ -1,3 +1,6 @@
+import { expectedModules } from 'solsaver-sdk';
+const emptyModules = () =>
+  Object.fromEntries(expectedModules.map((name) => [name, { status: 'complete', findings: [] }]));
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scan, summarize, SolsaverError } from 'solsaver-sdk';
@@ -16,7 +19,13 @@ function report() {
       complete: true,
       accounts: [
         { account, status: 'candidate', lamports: 123, excessEligible: true, excessLamports: 12 },
-        { account: second, status: 'active', lamports: 500, excessEligible: true, excessLamports: 10 },
+        {
+          account: second,
+          status: 'active',
+          lamports: 500,
+          excessEligible: true,
+          excessLamports: 10,
+        },
       ],
     },
   };
@@ -82,7 +91,8 @@ test('reused scan, release and opt-in private link', async (t) => {
   mock(t, (url, init) => {
     const body = JSON.parse(init.body);
     calls.push({ url, body });
-    if (url.endsWith('/wallet-handoff')) return { token: 'a'.repeat(48), expiresAt: Date.now() + 60000 };
+    if (url.endsWith('/wallet-handoff'))
+      return { token: 'a'.repeat(48), expiresAt: Date.now() + 60000 };
     return { ...report(), reused: true };
   });
   const result = await scan(wallet);
@@ -137,7 +147,7 @@ function full() {
     history: { status: 'complete', nonces: [], findings: [{ type: 'example' }], errors: [] },
     protocols: {
       status: 'complete',
-      modules: { sample: { status: 'complete', findings: [{ lamports: 500 }] } },
+      modules: { sample: { status: 'complete', findings: [{ lamports: 500 }] }, ...emptyModules() },
     },
   };
 }
@@ -191,7 +201,8 @@ test('human check and budget errors cannot silently downgrade a scan', async (t)
 test('waits for user-authorized full scan after handoff, releases client', async (t) => {
   let notified = false;
   const f = mock(t, (url, init) => {
-    if (url.endsWith('wallet-handoff')) return { token: 'a'.repeat(48), expiresAt: Date.now() + 60000 };
+    if (url.endsWith('wallet-handoff'))
+      return { token: 'a'.repeat(48), expiresAt: Date.now() + 60000 };
     if (init.method === 'GET') {
       assert(notified);
       return full();

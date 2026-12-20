@@ -1,3 +1,7 @@
+import { bulkKind } from './eligibility.js';
+import { createHash } from 'node:crypto';
+import { expectedModules } from './modules.js';
+export { expectedModules };
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -267,7 +271,33 @@ function fullResult(report, reused, integrationKey) {
     return { name, status: m.status, findings: m.findings, error: m.error };
   });
   check(Array.isArray(history.errors ?? []));
+  const manifest = report.moduleRegistry;
+  const supported =
+    manifest === undefined ||
+    (manifest?.version === 1 &&
+      Array.isArray(manifest.names) &&
+      manifest.names.every((n) => typeof n === 'string') &&
+      manifest.names.length > 0);
+  const required = new Set([...expectedModules, ...(supported && manifest ? manifest.names : [])]);
+  const missingModules = [...required].filter((n) => !Object.hasOwn(protocols.modules, n));
+  const incompleteModules = modules
+    .filter(
+      (m) =>
+        m.status !== 'complete' ||
+        m.error ||
+        (protocols.modules[m.name].findingCount ?? m.findings.length) !== m.findings.length,
+    )
+    .map((m) => m.name);
+  const coverage = {
+    supported,
+    expected: required.size,
+    received: modules.length,
+    missingModules,
+    incompleteModules,
+  };
   const complete =
+    supported &&
+    !missingModules.length &&
     !history.errors?.length &&
     !report.stopReason &&
     deepStatus === 'complete' &&
@@ -283,6 +313,7 @@ function fullResult(report, reused, integrationKey) {
     );
   return {
     ...quick,
+    coverage,
     quickComplete: quick.complete,
     complete,
     deepStatus,
@@ -463,25 +494,11 @@ function bulkActions(report, complete, integrationKey) {
     const key = row.account;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (protectedAccounts.has(key) || row.isNative || row.tokenOwnerMatches === false) continue;
-    if (
-      row.status === 'candidate' &&
-      row.closeAuthorityMatches !== false &&
-      !row.closureBlocked &&
-      row.lamports > 0
-    ) {
-      scope.set(address(key), 'token');
-      gross += money(row.lamports);
-      close++;
-    } else if (
-      row.status !== 'candidate' &&
-      row.excessEligible === true &&
-      row.excessLamports > 0
-    ) {
-      check(money(row.excessLamports) <= money(row.lamports));
-      scope.set(address(key), 'token-excess');
-      gross += money(row.excessLamports);
-    }
+    const kind = bulkKind(row, protectedAccounts);
+    if (!kind) continue;
+    scope.set(address(key), kind);
+    gross += money(kind === 'token' ? row.lamports : row.excessLamports);
+    if (kind === 'token') close++;
   }
   const inventory = Object.freeze({
     wallet,
@@ -494,6 +511,17 @@ function bulkActions(report, complete, integrationKey) {
     running = false;
   return {
     bulkInventory: inventory,
+    recoverySummary: Object.freeze({
+      complete,
+      bulkCandidateAccounts: inventory.accounts,
+      bulkGrossLamports: gross.toString(),
+      protocolRows: Object.values(report.protocols?.modules ?? {}).reduce(
+        (n, m) => n + (m.findingCount ?? m.findings?.length ?? 0),
+        0,
+      ),
+      historyRows: report.history?.findings?.length ?? null,
+      quoteRequired: true,
+    }),
     async prepareBulk({ maxFeeBps, minEstimatedNetLamports, timeoutMs, signal } = {}) {
       check(complete, 'INCOMPLETE_SCAN');
       check(Number.isInteger(maxFeeBps) && maxFeeBps >= 0 && maxFeeBps <= 1000, 'INVALID_FEE_CAP');
@@ -560,6 +588,16 @@ function bulkActions(report, complete, integrationKey) {
           accounts: Object.freeze(
             [...scope].map(([account, kind]) => Object.freeze({ account, kind })),
           ),
+          estimate: Object.freeze({
+            scope: 'bulk',
+            grossLamports: gross.toString(),
+            networkReserveLamports: reserve.toString(),
+            estimatedServiceLamports: quote.estimatedServiceLamports.toString(),
+            estimatedNetLamports: estimatedNet.toString(),
+            accounts: scope.size,
+            batches,
+            serviceFeeBps: bps,
+          }),
           exportClaimCode: () => job.token,
           exportStatusTicket: () =>
             Object.freeze({
@@ -805,9 +843,41 @@ function observation(raw, mode) {
     historyFindings,
     nonces,
     protocols,
+    ...(raw.fingerprint === undefined ? {} : { fingerprint: validFingerprint(raw.fingerprint) }),
   };
 }
-
+function validFingerprint(value) {
+  check(typeof value === 'string' && /^[a-f0-9]{64}$/.test(value), 'INVALID_CHECKPOINT');
+  return value;
+}
+function fingerprint(report) {
+  const normalize = (value) => {
+    if (Array.isArray(value)) return value.map(normalize);
+    if (value && typeof value === 'object')
+      return Object.keys(value)
+        .sort()
+        .filter(
+          (k) =>
+            !['checkedAt', 'scannedAt', 'fetchedAt', 'updatedAt', 'slot', 'contextSlot'].includes(
+              k,
+            ),
+        )
+        .map((k) => [k, normalize(value[k])]);
+    return value;
+  };
+  const rows = (list) => list.map((row) => JSON.stringify(normalize(row))).sort();
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        rows(report.history.findings),
+        rows(report.history.nonces),
+        report.modules
+          .map((m) => [m.name, rows(m.findings)])
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      ]),
+    )
+    .digest('hex');
+}
 export async function* scanChanges(wallets, options = {}) {
   const {
     previous = [],
@@ -861,6 +931,7 @@ export async function* scanChanges(wallets, options = {}) {
         historyFindings: mode === 'full' ? result.history.findings.length : null,
         nonces: mode === 'full' ? result.history.nonces.length : null,
         protocols: mode === 'full' ? result.protocols : [],
+        fingerprint: mode === 'full' ? fingerprint(result) : undefined,
       },
       mode,
     );
@@ -872,6 +943,8 @@ export async function* scanChanges(wallets, options = {}) {
         old.historyFindings !== current.historyFindings ||
         old.nonces !== current.nonces ||
         JSON.stringify(old.protocols) !== JSON.stringify(current.protocols));
+    const findingsChanged =
+      !!old?.fingerprint && mode === 'full' && old.fingerprint !== current.fingerprint;
     const kind = !old
       ? 'first'
       : delta > 0n
@@ -880,13 +953,16 @@ export async function* scanChanges(wallets, options = {}) {
           ? 'decrease'
           : countsChanged
             ? 'counts-changed'
-            : 'unchanged';
+            : findingsChanged
+              ? 'findings-changed'
+              : 'unchanged';
     yield {
       ...item,
       kind,
       checkpoint: current,
       deltaLamports: delta,
       countsChanged,
+      findingsChanged,
       alert: delta >= minIncreaseLamports,
     };
   }
@@ -969,4 +1045,68 @@ export function createBulkApproval(policy) {
     consumed = true;
     return true;
   };
+}
+
+// Decide before any RPC work. A missing baseline never suppresses deep discovery.
+export async function scanSmart(wallet, options = {}) {
+  const {
+    previousFull,
+    fullIntervalMs = 86400000,
+    activityChanged = false,
+    fullBudgetAvailable = true,
+    ...optionsForScan
+  } = options;
+  check(
+    Number.isSafeInteger(fullIntervalMs) &&
+      fullIntervalMs > 0 &&
+      typeof activityChanged === 'boolean' &&
+      typeof fullBudgetAvailable === 'boolean',
+    'INVALID_POLICY',
+  );
+  address(wallet);
+  const previous = previousFull === undefined ? null : observation(previousFull, 'full');
+  check(!previous || previous.wallet === wallet, 'WALLET_MISMATCH');
+  const reason = !previous
+    ? 'baseline'
+    : activityChanged
+      ? 'activity'
+      : Date.now() - Date.parse(previous.scannedAt) >= fullIntervalMs
+        ? 'interval'
+        : 'recent';
+  if (reason !== 'recent' && fullBudgetAvailable) {
+    const result = await scanFull(wallet, optionsForScan);
+    return {
+      mode: 'full',
+      reason,
+      result,
+      fullDeferred: false,
+      checkpoint:
+        result.complete &&
+        result.scannedAt &&
+        (!previous || Date.parse(result.scannedAt) >= Date.parse(previous.scannedAt))
+          ? observation(
+              {
+                version: 1,
+                wallet,
+                mode: 'full',
+                scannedAt: result.scannedAt,
+                quickGrossLamports: String(result.grossLamports),
+                emptyAccounts: result.emptyAccounts,
+                excessAccounts: result.excessAccounts,
+                historyFindings: result.history.findings.length,
+                nonces: result.history.nonces.length,
+                protocols: result.protocols,
+                fingerprint: fingerprint(result),
+              },
+              'full',
+            )
+          : undefined,
+    };
+  }
+  const result = await scan(wallet, {
+    signal: options.signal,
+    timeoutMs: Math.min(options.timeoutMs ?? 60000, 300000),
+    integrationKey: options.integrationKey,
+  });
+  return { mode: 'quick', reason, result, fullDeferred: reason !== 'recent' };
 }
