@@ -1,4 +1,5 @@
 // Schedule this single pass under an operator account with private storage.
+import { checkpoints } from './checkpoints.mjs';
 import { monitor } from 'solsaver-sdk';
 import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -22,11 +23,7 @@ try {
 } catch (e) {
   if (e.code !== 'ENOENT') throw Error('Checkpoint unavailable');
 }
-const previous = new Map(
-  saved
-    .filter((x) => wallets.includes(x.wallet) && x.mode === mode)
-    .map((x) => [x.wallet, x]),
-);
+const { previous, serialize } = checkpoints(saved, wallets, mode);
 for (const [index, wallet] of wallets.entries()) {
   if (index) await sleep(22000);
   const options = {
@@ -62,7 +59,7 @@ for (const [index, wallet] of wallets.entries()) {
     previous.set(wallet, item.checkpoint);
     const temp = file + '.' + randomUUID();
     try {
-      await writeFile(temp, JSON.stringify([...previous.values()]), {
+      await writeFile(temp, serialize(), {
         mode: 0o600,
         flag: 'wx',
       });
