@@ -163,6 +163,18 @@ export interface BulkJob {
       accounts: readonly BulkAccount[],
     ) => boolean | Promise<boolean>;
     signal?: AbortSignal;
+    beforeSign?: (batch: {
+      readonly accounts: readonly string[];
+      readonly kind: BulkAccount['kind'];
+      readonly grossLamports: bigint;
+      readonly serviceLamports: bigint;
+      readonly networkFeeLamports: bigint;
+    }) => boolean | Promise<boolean>;
+    beforeSubmit?: (batch: {
+      readonly signature: string;
+      readonly accounts: readonly string[];
+      readonly kind: BulkAccount['kind'];
+    }) => boolean | Promise<boolean>;
   }): Promise<BulkReceipt>;
 }
 
@@ -328,3 +340,46 @@ export declare function monitor(
   decision: 'hold' | 'active' | 'below-minimum' | 'unchanged' | 'review';
   estimatedQuickNetLamports?: bigint;
 }>;
+
+export interface AutoRecoveryPolicy {
+  wallet: string;
+  serviceWallet: string;
+  /** Explicit opt-in. false only prepares a quote. */
+  execute: boolean;
+  expiresAt: number;
+  maxFeeBps: number;
+  minEstimatedNetLamports: bigint;
+  minBatchNetLamports: bigint;
+  maxNetworkLamportsPerRun: bigint;
+  maxNetworkLamportsPerDay: bigint;
+}
+export type AutoRecoveryResult =
+  | {
+      state:
+        | 'active'
+        | 'no-eligible-accounts'
+        | 'policy-expired'
+        | 'scan-unavailable'
+        | 'below-minimum'
+        | 'scope-refused'
+        | 'budget-exhausted';
+    }
+  | { state: 'preview'; estimate: BulkJob['estimate'] }
+  | { state: 'held' | 'settled'; receipt: BulkReceipt };
+export interface AutoRecoveryOptions {
+  policy: AutoRecoveryPolicy;
+  signer: { readonly address: string; signTransactions: Function };
+  rpc: string;
+  integrationKey: string;
+  stateDir: string;
+  fullBudgetAvailable?: boolean;
+  signal?: AbortSignal;
+  /** Hold the same exclusive lease as the trading strategy until the callback finishes.
+   * Return undefined without invoking it when active. Allowed actions must come from local strategy records. */
+  withIdleWallet: (
+    run: (allowed: readonly BulkAccount[]) => Promise<AutoRecoveryResult>,
+  ) => Promise<AutoRecoveryResult | undefined>;
+}
+export declare function autoRecover(
+  options: AutoRecoveryOptions,
+): Promise<AutoRecoveryResult>;

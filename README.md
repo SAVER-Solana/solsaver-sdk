@@ -9,7 +9,7 @@ Scan Solana wallets for recoverable account rent, inspect history and 40 scan mo
 Use Node.js 22+ and ES modules. Scanning has no runtime dependencies.
 
 ```sh
-npm install solsaver-sdk@0.8.1
+npm install solsaver-sdk@0.9.0
 ```
 
 Save as `scan.mjs` and run `node scan.mjs PUBLIC_ADDRESS`.
@@ -63,6 +63,29 @@ Start without previousFull, then persist each returned checkpoint privately per 
 ## Upgrade to 0.8.1
 
 For local execution, update the CLI pin in the installation instructions below together with the SDK. The CLI now rejects ambiguous flags and fee limits requiring rounding. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
+
+## Auto Recovery (0.9.0)
+
+Use `autoRecover()` from a scheduled server-side worker for operator-owned trading wallets. It chooses Quick or Full Scan, requests a bulk quote, checks a local policy, verifies each batch against an independent RPC and reconciles finalized receipts. The signer remains on the operator's machine. This path supports closing empty SPL Token / Token-2022 accounts and reclaiming eligible excess rent. Other protocol findings require their existing review flow.
+
+Install the exact optional CLI revision documented below. Obtain approved SDK access for unattended full scans and use an independently verified service recipient. Start in preview mode. The integration must hold the **same exclusive wallet lease used by its trading strategy** throughout the callback and supply eligible account/action pairs from its own records. An active wallet skips the cycle. Never generate this list from SOLSAVER findings.
+
+```js
+import { autoRecover } from 'solsaver-sdk'
+
+export function recoveryTick({ signer, rpc, policy, withIdleWallet, stateDir, signal }) {
+  return autoRecover({
+    signer, rpc, policy, withIdleWallet, stateDir, signal,
+    integrationKey: process.env.SOLSAVER_INTEGRATION_KEY
+  })
+}
+```
+
+Configure a policy once per authorization period. Required fields are `wallet`, `serviceWallet`, `execute` (explicit true for live execution), `expiresAt` (Unix milliseconds), `maxFeeBps`, `minEstimatedNetLamports`, `minBatchNetLamports`, `maxNetworkLamportsPerRun` and `maxNetworkLamportsPerDay`. Amounts are bigint lamports. The SDK reserves the full network fee ceiling per batch in the private journal before signing; reservations count against the UTC daily budget even if fees end up lower. Every batch must independently meet the net floor and remaining budget. No automatic retry after a failed transaction. Use one private state directory per operator on durable local storage (POSIX filesystem, mode 0700); do not delete or reset it to bypass limits. The caller must await the callback and keep its trading lease through finality. Do not use a process-local lease if trading runs in multiple processes.
+
+A normal repeated invocation returns a result such as `active`, `preview`, `settled` or `held`. In the preview state a server quote is prepared, but no signing occurs. On failure, stop and check the next invocation's receipt; a pending, blocked or partial ticket remains held and never triggers a new claim. On restart a completed ticket is cleared only after the saved submission signatures independently reach finality on the RPC. A hard process crash can leave a `<wallet>.json.lock` file. Verify that the previous worker and signer are completely stopped before removing only that lock. Never delete the journal or run multiple workers with different state directories for the same wallet. Store the directory outside source control; it contains private claim capabilities.
+
+Smaller wallets can use the approved integration bulk threshold if configured by SOLSAVER. The public threshold is unchanged. Server rate limits, bulk gates and fee policies still apply. Schedule one wallet at a time and stop on quota or verification errors. For full coverage without automation, use `scanFull()`. For interactive wallets use the web review path.
 
 ## Operator monitoring and referrals
 
@@ -221,7 +244,7 @@ For `BELOW_BULK_THRESHOLD` or `BULK_NOT_AVAILABLE`, offer private web review. On
 **This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. Install the exact optional CLI source alongside the SDK and commit your lockfile.
 
 ```sh
-npm install github:SAVER-Solana/solsaver-cli#64696366635954f3dff3c71f37a6d64614068e32
+npm install github:SAVER-Solana/solsaver-cli#db68c3735f9e2e3670727e395e768568494295cf
 ```
 
 Provide a Solana Kit compatible signer you control. The approval callback must return exactly `true`. Use an independent account-to-action map created by the operator. This example also requires a separate approval function from your application.

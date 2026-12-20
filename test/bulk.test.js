@@ -1,4 +1,4 @@
-import { scan, scanFull } from 'solsaver-sdk';
+import { scan, scanFull, autoRecover } from 'solsaver-sdk';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const wallet = '11111111111111111111111111111111';
@@ -39,7 +39,8 @@ function setup(t) {
     if (url.endsWith('/api/scans')) return Response.json(report);
     if (url.endsWith('/release')) return Response.json({});
     if (url.endsWith('/config')) return Response.json(config);
-    if (url.endsWith('/bulk') && init.method === 'GET') return Response.json({ available: false });
+    if (url.endsWith('/bulk') && init.method === 'GET')
+      return Response.json({ available: false });
     if (url.endsWith('/bulk')) creates.push(JSON.parse(init.body));
     else assert(url.endsWith('/api/bulk/' + job.token));
     return Response.json(job);
@@ -53,7 +54,11 @@ test('preparation is opt-in, stable per scan, secret-free when serialized', asyn
   const a = await result.prepareBulk(policy);
   assert.equal(a.quote.estimatedNetLamports, 1740852n);
   assert.equal(a.exportClaimCode(), job.token);
-  assert(!JSON.stringify(a, (_, v) => (typeof v === 'bigint' ? String(v) : v)).includes(job.token));
+  assert(
+    !JSON.stringify(a, (_, v) =>
+      typeof v === 'bigint' ? String(v) : v,
+    ).includes(job.token),
+  );
   await result.prepareBulk(policy);
   assert.equal(creates[0].requester, creates[1].requester);
   assert.equal((await a.status()).state, 'pending');
@@ -65,31 +70,47 @@ test('rejects incomplete coverage and impossible or missing policies locally', a
   await assert.rejects(result.prepareBulk({ ...policy, maxFeeBps: 1001 }), {
     code: 'INVALID_FEE_CAP',
   });
-  await assert.rejects(result.prepareBulk({ ...policy, minEstimatedNetLamports: 3000000n }), {
-    code: 'BELOW_MINIMUM',
-  });
+  await assert.rejects(
+    result.prepareBulk({ ...policy, minEstimatedNetLamports: 3000000n }),
+    {
+      code: 'BELOW_MINIMUM',
+    },
+  );
   report.quickStatus = 'partial';
-  await assert.rejects((await scan(wallet)).prepareBulk(policy), { code: 'INCOMPLETE_SCAN' });
+  await assert.rejects((await scan(wallet)).prepareBulk(policy), {
+    code: 'INCOMPLETE_SCAN',
+  });
   assert.equal(creates.length, 0);
 });
 test('web fallback cases create no bulk jobs', async (t) => {
   const { config, creates } = setup(t);
   const result = await scan(wallet);
   config.bulk.minAccounts = 2;
-  await assert.rejects(result.prepareBulk(policy), { code: 'BELOW_BULK_THRESHOLD' });
+  await assert.rejects(result.prepareBulk(policy), {
+    code: 'BELOW_BULK_THRESHOLD',
+  });
   config.bulk = { minAccounts: 1, restricted: true };
-  await assert.rejects(result.prepareBulk(policy), { code: 'BULK_NOT_AVAILABLE' });
+  await assert.rejects(result.prepareBulk(policy), {
+    code: 'BULK_NOT_AVAILABLE',
+  });
   config.bulk = null;
-  await assert.rejects(result.prepareBulk(policy), { code: 'BULK_NOT_AVAILABLE' });
+  await assert.rejects(result.prepareBulk(policy), {
+    code: 'BULK_NOT_AVAILABLE',
+  });
   assert.equal(creates.length, 0);
 });
 test('fails closed on fee, estimate, account, wallet, and expiry mismatch', async (t) => {
   const { job } = setup(t);
   const r = await scan(wallet);
-  await assert.rejects(r.prepareBulk({ ...policy, maxFeeBps: 999 }), { code: 'FEE_LIMIT' });
-  await assert.rejects(r.prepareBulk({ ...policy, minEstimatedNetLamports: 1800000n }), {
-    code: 'BELOW_MINIMUM',
+  await assert.rejects(r.prepareBulk({ ...policy, maxFeeBps: 999 }), {
+    code: 'FEE_LIMIT',
   });
+  await assert.rejects(
+    r.prepareBulk({ ...policy, minEstimatedNetLamports: 1800000n }),
+    {
+      code: 'BELOW_MINIMUM',
+    },
+  );
   job.estimate.accounts = 2;
   await assert.rejects(r.prepareBulk(policy), { code: 'SCOPE_MISMATCH' });
   job.wallet = serviceWallet;
@@ -104,9 +125,12 @@ test('no signing without matching wallet, valid RPC and approval', async (t) => 
   const signer = { address: wallet, signTransactions: () => assert.fail() };
   await assert.rejects(job.execute({}), { code: 'WALLET_MISMATCH' });
   await assert.rejects(job.execute({ signer }), { code: 'APPROVAL_REQUIRED' });
-  await assert.rejects(job.execute({ signer, approve: () => true, rpc: 'http://rpc.invalid' }), {
-    code: 'INVALID_RPC',
-  });
+  await assert.rejects(
+    job.execute({ signer, approve: () => true, rpc: 'http://rpc.invalid' }),
+    {
+      code: 'INVALID_RPC',
+    },
+  );
 });
 test('full scans protect position accounts and incomplete results', async (t) => {
   const { report } = setup(t);
@@ -116,14 +140,19 @@ test('full scans protect position accounts and incomplete results', async (t) =>
     protocols: {
       status: 'complete',
       modules: {
-        'meteora-damm-v2-positions': { status: 'complete', findings: [{ nftAccount: account }] },
+        'meteora-damm-v2-positions': {
+          status: 'complete',
+          findings: [{ nftAccount: account }],
+        },
       },
     },
   });
   const result = await scanFull(wallet);
   assert.equal(result.bulkInventory.accounts, 0);
   report.deepStatus = 'partial';
-  await assert.rejects((await scanFull(wallet)).prepareBulk(policy), { code: 'INCOMPLETE_SCAN' });
+  await assert.rejects((await scanFull(wallet)).prepareBulk(policy), {
+    code: 'INCOMPLETE_SCAN',
+  });
 });
 test('reports finalized service and net separately, refuses inconsistent totals', async (t) => {
   const { job } = setup(t);
@@ -131,7 +160,12 @@ test('reports finalized service and net separately, refuses inconsistent totals'
   Object.assign(job, {
     states: { finalized: 1 },
     complete: true,
-    done: { accounts: 1, grossLamports: 2039280, netLamports: 1830852, serviceLamports: 203428 },
+    done: {
+      accounts: 1,
+      grossLamports: 2039280,
+      netLamports: 1830852,
+      serviceLamports: 203428,
+    },
   });
   const r = await bulk.status();
   assert.equal(r.state, 'complete');
@@ -176,10 +210,15 @@ test('operator policy checks recipient, scope, fee, expiry, minimum and reserve 
   );
   assert(accept(job.quote, job.accounts));
   assert(!accept(job.quote, job.accounts));
-  assert.throws(() => createBulkApproval({ ...cfg, expiresAt: 0 }), { code: 'INVALID_EXPIRY' });
-  assert.throws(() => createBulkApproval({ ...cfg, allowed: [...allowed, ...allowed] }), {
-    code: 'INVALID_ALLOWLIST',
+  assert.throws(() => createBulkApproval({ ...cfg, expiresAt: 0 }), {
+    code: 'INVALID_EXPIRY',
   });
+  assert.throws(
+    () => createBulkApproval({ ...cfg, allowed: [...allowed, ...allowed] }),
+    {
+      code: 'INVALID_ALLOWLIST',
+    },
+  );
 });
 test('status ticket survives restart, checks identity, and only performs GET', async (t) => {
   const { f } = setup(t);
@@ -190,15 +229,21 @@ test('status ticket survives restart, checks identity, and only performs GET', a
   await assert.rejects(checkBulkStatus({ ...ticket, id: 'd'.repeat(48) }), {
     code: 'INVALID_RECEIPT',
   });
-  await assert.rejects(checkBulkStatus({ ...ticket, accounts: 5 }), { code: 'INVALID_RECEIPT' });
-  await assert.rejects(checkBulkStatus({ ...ticket, token: 'wrong' }), { code: 'INVALID_TICKET' });
+  await assert.rejects(checkBulkStatus({ ...ticket, accounts: 5 }), {
+    code: 'INVALID_RECEIPT',
+  });
+  await assert.rejects(checkBulkStatus({ ...ticket, token: 'wrong' }), {
+    code: 'INVALID_TICKET',
+  });
   assert.equal(f.mock.callCount(), n + 3);
   assert(f.mock.calls.slice(n).every((c) => c.arguments[1].method === 'GET'));
 });
 test('integration credential only on scan start and bulk creation', async (t) => {
   const { f } = setup(t);
   const integrationKey = 'ss_' + 'a'.repeat(64);
-  const job = await (await scan(wallet, { integrationKey })).prepareBulk(policy);
+  const job = await (
+    await scan(wallet, { integrationKey })
+  ).prepareBulk(policy);
   await job.status();
   const calls = f.mock.calls.map((c) => c.arguments);
   const auth = calls.filter(([, init]) => init.headers.authorization);
@@ -210,4 +255,53 @@ test('integration credential only on scan start and bulk creation', async (t) =>
     assert(!init.body?.includes(integrationKey));
   }
   assert(!JSON.stringify(job.exportStatusTicket()).includes(integrationKey));
+});
+
+test('approved SDK threshold is used only for keyed preparation', async (t) => {
+  const { config } = setup(t);
+  config.bulk.minAccounts = 200;
+  config.bulk.sdkMinAccounts = 1;
+  const anonymous = await scan(wallet);
+  await assert.rejects(anonymous.prepareBulk(policy), {
+    code: 'BELOW_BULK_THRESHOLD',
+  });
+  const keyed = await scan(wallet, { integrationKey: 'ss_' + 'a'.repeat(64) });
+  const job = await keyed.prepareBulk(policy);
+  assert.equal(job.quote.accounts, 1);
+});
+
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+test('public autoRecover integration previews a real SDK quote without a signer call', async (t) => {
+  const { report, creates } = setup(t);
+  report.quick.scannedAt = new Date().toISOString();
+  const stateDir = await mkdtemp(join(tmpdir(), 'auto-preview-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  const result = await autoRecover({
+    policy: {
+      wallet,
+      serviceWallet,
+      execute: false,
+      expiresAt: Date.now() + 60000,
+      maxFeeBps: 1000,
+      minEstimatedNetLamports: 100n,
+      minBatchNetLamports: 100n,
+      maxNetworkLamportsPerRun: 105000n,
+      maxNetworkLamportsPerDay: 105000n,
+    },
+    signer: {
+      address: wallet,
+      signTransactions: () => {
+        throw Error('must not sign');
+      },
+    },
+    rpc: 'https://rpc.test',
+    stateDir,
+    integrationKey: 'ss_' + 'a'.repeat(64),
+    fullBudgetAvailable: false,
+    withIdleWallet: (run) => run([{ account, kind: 'token' }]),
+  });
+  assert.equal(result.state, 'preview');
+  assert.equal(creates.length, 1);
 });

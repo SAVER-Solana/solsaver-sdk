@@ -1,22 +1,27 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-// Public CLI sources at SAVER-Solana/solsaver-cli 64696366635954f3dff3c71f37a6d64614068e32.
+// Public CLI sources at SAVER-Solana/solsaver-cli db68c3735f9e2e3670727e395e768568494295cf.
 const hashes = {
   authority: '62407f47977c2affefa39cb20e0ee87df08d39ba51a1b63ee0793a3d922da9b6',
   pricing: '8f87225e287ab82d0eb3ca99101796479280835c317cf027547226f28eccb752',
-  'recipient-authorization': 'f8aef986f706e2c75ea44a13939de8f2d5dae17c19162a6c9f528bfd90ab5a94',
-  solsaver: '64c78bd7c34f2d3a3dd454cf22fff738d13e90bbddb30a0a1abd1bdd0461907d',
+  'recipient-authorization':
+    'f8aef986f706e2c75ea44a13939de8f2d5dae17c19162a6c9f528bfd90ab5a94',
+  solsaver: 'd1bc36dc34a598e816edb9f05385a48ecc2fc603ec94fc7ced494fef2af97362',
   verify: 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1',
 };
 async function loadClient(ErrorType) {
   try {
     const entry = import.meta.resolve('solsaver-cli/cli/solsaver.mjs');
-    if (!entry.startsWith('file:') || /solsaver(-cli)?\.(m?js|cjs)$/.test(process.argv[1] || ''))
+    if (
+      !entry.startsWith('file:') ||
+      /solsaver(-cli)?\.(m?js|cjs)$/.test(process.argv[1] || '')
+    )
       throw Error();
     for (const [file, expected] of Object.entries(hashes)) {
       const bytes = await readFile(new URL(file + '.mjs', entry));
-      if (createHash('sha256').update(bytes).digest('hex') !== expected) throw Error();
+      if (createHash('sha256').update(bytes).digest('hex') !== expected)
+        throw Error();
     }
     return await import(entry);
   } catch {
@@ -24,7 +29,13 @@ async function loadClient(ErrorType) {
   }
 }
 
-export async function run(job, scope, quote, { signer, approve, rpc, signal }, ErrorType) {
+export async function run(
+  job,
+  scope,
+  quote,
+  { signer, approve, rpc, signal, beforeSign, beforeSubmit },
+  ErrorType,
+) {
   const fail = (code) => {
     throw new ErrorType(code);
   };
@@ -49,7 +60,8 @@ export async function run(job, scope, quote, { signer, approve, rpc, signal }, E
   const approvedAccounts = Object.freeze(
     [...scope].map(([account, kind]) => Object.freeze({ account, kind })),
   );
-  if ((await approve(quote, approvedAccounts)) !== true) fail('APPROVAL_REQUIRED');
+  if ((await approve(quote, approvedAccounts)) !== true)
+    fail('APPROVAL_REQUIRED');
   signal?.throwIfAborted();
   const used = new Set();
   let ready = false,
@@ -72,11 +84,16 @@ export async function run(job, scope, quote, { signer, approve, rpc, signal }, E
     },
   };
   const fetcher = async (url, init) => {
-    if (signal?.aborted || refused) return Response.json({ error: 'Stopped' }, { status: 403 });
+    if (signal?.aborted || refused)
+      return Response.json({ error: 'Stopped' }, { status: 403 });
     const response = await fetch(url, {
       ...init,
       redirect: 'error',
-      signal: AbortSignal.any([init.signal, AbortSignal.timeout(30000), ...(signal ? [signal] : [])]),
+      signal: AbortSignal.any([
+        init.signal,
+        AbortSignal.timeout(30000),
+        ...(signal ? [signal] : []),
+      ]),
     });
     if (response.ok && (url === root || url === root + '/next')) {
       const data = await response.clone().json();
@@ -107,7 +124,8 @@ export async function run(job, scope, quote, { signer, approve, rpc, signal }, E
           }
         ready = !refused;
       }
-      if (refused) return Response.json({ error: 'Scope changed' }, { status: 403 });
+      if (refused)
+        return Response.json({ error: 'Scope changed' }, { status: 403 });
     }
     return response;
   };
@@ -122,6 +140,8 @@ export async function run(job, scope, quote, { signer, approve, rpc, signal }, E
         yes: true,
         'service-wallet': job.serviceWallet,
         'max-fee-percent': job.serviceFeeBps / 100,
+        beforeSign,
+        beforeSubmit,
       },
       { fetcher, log: () => {} },
     );

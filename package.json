@@ -1,7 +1,7 @@
 {
   "name": "solsaver-sdk",
-  "version": "0.8.1",
-  "description": "Solana wallet SDK for trading bots and agents. Scan token rent, history and 40 modules, monitor changes and prepare local bulk recovery.",
+  "version": "0.9.0",
+  "description": "Solana recovery SDK for trading bots and agents. Scan 40 modules, monitor wallets and automate verified local bulk recovery with operator policy.",
   "type": "module",
   "main": "./index.js",
   "types": "./index.d.ts",
@@ -18,7 +18,8 @@
     "SECURITY.md",
     "bulk.js",
     "modules.js",
-    "eligibility.js"
+    "eligibility.js",
+    "auto.js"
   ],
   "engines": {
     "node": ">=22"

@@ -1,0 +1,220 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { autoRecover, createBulkApproval } from 'solsaver-sdk';
+const { makeAutoRecovery } = await import(
+  new URL('auto.js', import.meta.resolve('solsaver-sdk'))
+);
+const wallet = '11111111111111111111111111111111',
+  serviceWallet = 'So11111111111111111111111111111111111111112',
+  account = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const accounts = [{ account, kind: 'token' }];
+async function fixture(t) {
+  const stateDir = await mkdtemp(join(tmpdir(), 'auto-test-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  const file = join(stateDir, wallet + '.json');
+  const policy = {
+    wallet,
+    serviceWallet,
+    execute: true,
+    expiresAt: Date.now() + 60000,
+    maxFeeBps: 1000,
+    minEstimatedNetLamports: 100n,
+    minBatchNetLamports: 50n,
+    maxNetworkLamportsPerRun: 105000n,
+    maxNetworkLamportsPerDay: 210000n,
+  };
+  const counters = {
+    scan: 0,
+    prepare: 0,
+    execute: 0,
+    sign: 0,
+    submit: 0,
+    status: 0,
+    finality: 0,
+  };
+  const receipt = {
+    state: 'complete',
+    finalizedAccounts: 1,
+    netLamports: 1800000n,
+  };
+  const ticket = { wallet, serviceWallet, token: 'a'.repeat(48) };
+  const opts = {
+    policy,
+    stateDir,
+    signer: {
+      address: wallet,
+      signTransactions: async () => {
+        throw Error('no actual signing');
+      },
+    },
+    rpc: 'https://rpc.test',
+    integrationKey: 'fixture',
+    withIdleWallet: (run) => run(accounts),
+  };
+  const quote = {
+    wallet,
+    serviceWallet,
+    accounts: 1,
+    batches: 1,
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+    serviceFeeBps: 1000,
+    estimatedNetLamports: 1800000n,
+    networkReserveLamports: 105000n,
+  };
+  const batch = {
+    kind: 'token',
+    accounts: [account],
+    grossLamports: 2000000n,
+    serviceLamports: 190000n,
+    networkFeeLamports: 5000n,
+  };
+  const signature = '2'.repeat(88);
+  const f = {
+    counters,
+    receipt,
+    opts,
+    file,
+    quote,
+    batch,
+    report: {
+      wallet,
+      complete: true,
+      reused: false,
+      scannedAt: new Date().toISOString(),
+      bulkInventory: { grossLamports: 2000000n },
+    },
+    fail: false,
+  };
+  const job = {
+    quote,
+    accounts,
+    estimate: { net: '1800000' },
+    exportStatusTicket: () => ticket,
+    async execute(options) {
+      counters.execute++;
+      const state = JSON.parse(await readFile(file, 'utf8'));
+      assert.deepEqual(state.ticket, ticket);
+      assert.equal(state.reserved, String(105000n * BigInt(counters.execute)));
+      assert.equal(options.approve(quote, accounts), true);
+      if (!options.beforeSign(batch)) throw Error('guard refused');
+      counters.sign++;
+      if (
+        !(await options.beforeSubmit({
+          signature,
+          accounts: [account],
+          kind: 'token',
+        }))
+      )
+        throw Error('submit refused');
+      assert.equal(
+        JSON.parse(await readFile(file, 'utf8')).submissions[0].signature,
+        signature,
+      );
+      counters.submit++;
+      if (f.fail) throw Error('lost response');
+      return receipt;
+    },
+  };
+  f.report.prepareBulk = async () => {
+    counters.prepare++;
+    return job;
+  };
+  f.run = makeAutoRecovery({
+    scanSmart: async () => {
+      counters.scan++;
+      return { result: f.report };
+    },
+    checkBulkStatus: async () => {
+      counters.status++;
+      return receipt;
+    },
+    createBulkApproval,
+    verifyFinality: async (_, stored, rec) => {
+      counters.finality++;
+      assert.equal(stored[0].signature, signature);
+      assert.equal(rec.finalizedAccounts, 1);
+    },
+  });
+  return f;
+}
+test('public autoRecover rejects incomplete policy before any network calls', async () =>
+  assert.rejects(autoRecover({}), /INVALID_AUTO_POLICY/));
+test('complete recovery persists reservation and ticket before signing; daily budget caps subsequent runs', async (t) => {
+  const f = await fixture(t);
+  assert.equal((await f.run(f.opts)).state, 'settled');
+  assert.equal((await f.run(f.opts)).state, 'settled');
+  assert.equal((await f.run(f.opts)).state, 'budget-exhausted');
+  assert.equal(f.counters.sign, 2);
+  assert.equal(f.counters.finality, 2);
+});
+test('active, cached, partial, changed scope and preview never execute', async (t) => {
+  const f = await fixture(t);
+  assert.equal(
+    (await f.run({ ...f.opts, withIdleWallet: async () => undefined })).state,
+    'active',
+  );
+  assert.equal(f.counters.scan, 0);
+  f.report.reused = true;
+  assert.equal((await f.run(f.opts)).state, 'scan-unavailable');
+  f.report.reused = false;
+  f.report.complete = false;
+  assert.equal((await f.run(f.opts)).state, 'scan-unavailable');
+  f.report.complete = true;
+  assert.equal(
+    (
+      await f.run({
+        ...f.opts,
+        withIdleWallet: (run) => run([{ account, kind: 'token-excess' }]),
+      })
+    ).state,
+    'scope-refused',
+  );
+  assert.equal(
+    (await f.run({ ...f.opts, policy: { ...f.opts.policy, execute: false } }))
+      .state,
+    'preview',
+  );
+  assert.equal(f.counters.execute, 0);
+});
+test('lost response reconciles existing ticket instead of sending again; unresolved stays held', async (t) => {
+  const f = await fixture(t);
+  f.fail = true;
+  await assert.rejects(f.run(f.opts), /lost response/);
+  f.receipt.state = 'pending';
+  assert.equal((await f.run(f.opts)).state, 'held');
+  f.receipt.state = 'complete';
+  assert.equal((await f.run(f.opts)).state, 'settled');
+  assert.equal(f.counters.scan, 1);
+  assert.equal(f.counters.submit, 1);
+});
+test('batch fee limit prevents signing and leaves a durable ticket', async (t) => {
+  const f = await fixture(t);
+  f.batch.networkFeeLamports = 105001n;
+  await assert.rejects(f.run(f.opts), /guard refused/);
+  assert.equal(f.counters.sign, 0);
+  assert.ok(JSON.parse(await readFile(f.file, 'utf8')).ticket);
+});
+test('exclusive local lock refuses concurrent or crashed writer', async (t) => {
+  const f = await fixture(t);
+  await writeFile(f.file + '.lock', '', { mode: 0o600 });
+  await assert.rejects(f.run(f.opts), { code: 'EEXIST' });
+  assert.equal(f.counters.scan, 0);
+  await unlink(f.file + '.lock');
+});
+test('premature trading lease release stops work before submission', async (t) => {
+  const f = await fixture(t);
+  await assert.rejects(
+    f.run({
+      ...f.opts,
+      withIdleWallet: async (run) => {
+        void run(accounts);
+      },
+    }),
+    /IDLE_LEASE_RELEASED_EARLY/,
+  );
+  assert.equal(f.counters.execute, 0);
+  assert.equal(f.counters.sign, 0);
+});

@@ -637,7 +637,13 @@ function bulkActions(report, complete, integrationKey) {
             bulk.minAccounts > 0,
           'BULK_NOT_AVAILABLE',
         );
-        check(scope.size >= bulk.minAccounts, 'BELOW_BULK_THRESHOLD');
+        const threshold =
+          integrationKey &&
+          Number.isSafeInteger(bulk.sdkMinAccounts) &&
+          bulk.sdkMinAccounts > 0
+            ? Math.min(bulk.minAccounts, bulk.sdkMinAccounts)
+            : bulk.minAccounts;
+        check(scope.size >= threshold, 'BELOW_BULK_THRESHOLD');
         const path = '/' + id + '/bulk';
         if (bulk.restricted)
           check(
@@ -1377,3 +1383,11 @@ export async function* monitor(wallets, options = {}) {
     yield { item, decision, estimatedQuickNetLamports: net };
   }
 }
+
+// Auto recovery is opt-in. The bot supplies its exclusive strategy lease and independent allowlist.
+import { makeAutoRecovery } from './auto.js';
+export const autoRecover = makeAutoRecovery({
+  scanSmart,
+  checkBulkStatus,
+  createBulkApproval,
+});
