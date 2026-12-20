@@ -1,0 +1,33 @@
+# SOLSAVER operator tools
+
+Clone this repository at the reviewed revision. Use Node.js 22 or later. The tools import the SDK from this checkout. They are separate from the npm tarball. No tool here requests signing material or submits a transaction. Each scan shares a public address with solsaver.site. Never provide a seed phrase, keypair or wallet secret.
+
+## Autopilot in review mode
+
+Schedule `node tools/autopilot.mjs` hourly. Use a single writer, no overlapping jobs. Supply comma-separated public addresses in SOLSAVER_WALLETS and a dedicated private file path in SOLSAVER_CHECKPOINT. Set SOLSAVER_ACTIVE to a comma-separated list of addresses currently trading. Decisions for these wallets are marked active. Feed this list from your own trading records. SOLSAVER_MIN_NET defaults to 100000000 lamports. SOLSAVER_RESERVE defaults to 1000000 lamports across the wallet. Adjust it for actual batch count and network fees. The estimate assumes 10% cleanup fees. Output uses zero-based wallet indexes. A hold or exit 2 requires investigation. Preserve checkpoint files as private data. Review deep changes even if quick rent stays below the minimum.
+
+For full scans on any tool, enable SOLSAVER_ALLOW_FULL=1 only with an approved server key in SOLSAVER_INTEGRATION_KEY. Full scans may consume more capacity. Trial keys are quick-only. No retries with anonymous credentials.
+
+## Python and local MCP
+
+Use Python 3.11+ from tools/python. Use the checkout directly or run `python -m pip install -e .` from tools/python in your virtual environment. Keep the checkout intact. The Python adapter calls Node using a JSON pipe. Addresses and access keys stay out of CLI arguments. It is distributed as source here.
+
+```python
+import os
+from solsaver import scan
+report = scan(os.environ["PUBLIC_ADDRESS"])
+if report["complete"]:
+    print(report["quickGrossLamports"])
+```
+
+For MCP, install requirements.txt in a virtual environment and launch server.py with that environment's Python using stdio. Set SOLSAVER_WALLETS to an explicit comma-separated allowlist. The only tool is check_solana_rent. Full mode is disabled by default. Keep your key in the server environment, never in a prompt. Use a trusted MCP client. Review its data policies before disclosing addresses.
+
+## Private Telegram operator bot
+
+Create a dedicated bot with BotFather. Set TELEGRAM_BOT_TOKEN and TELEGRAM_ALLOWED_IDS (comma-separated numeric user IDs, maximum 25). Run one worker with `node tools/telegram.mjs`. Only private messages from the approved individuals are accepted. The bot uses long polling. Disable any competing webhook before deployment. Telegram receives messages, including addresses and estimates. Avoid sensitive wallets. Never use group chats.
+
+Commands are /scan ADDRESS, /fullscan ADDRESS, /watch ADDRESS, /history, /stop, /portfolio, /recover and /referral. Set SOLSAVER_PARTNER to a public partner ID if needed. One hourly watch per user, five recent manual checks and all session state in memory. Restart clears watches. Links open the official website. No funds move from Telegram. The operator is responsible for user consent and service quotas.
+
+## Tests
+
+Run `node --test tools/telegram.test.mjs` and, from tools/python after installing requirements, `python -m unittest`. Tests use simulated responses and do not send messages.
