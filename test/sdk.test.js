@@ -321,3 +321,28 @@ test('monitor respects active wallets, fee assumptions and never submits anythin
     if (expected === 'review') assert.equal(r.estimatedQuickNetLamports, 110n);
   }
 });
+test('a temporarily active or cached wallet is reviewed exactly once when it becomes eligible', async t => {
+  const { monitor } = await import('solsaver-sdk');
+  let reused = false;
+  mock(t, () => ({
+    ...report(),
+    reused,
+    quick: { ...report().quick, scannedAt: new Date().toISOString() },
+  }));
+  for (const cached of [true, false]) {
+    let previous = [];
+    for (let pass = 0; pass < 3; pass++) {
+      reused = cached && pass === 0;
+      const [r] = await Array.fromAsync(monitor([wallet], {
+        previous,
+        minIntervalMs: 0,
+        recentActivity: !cached && pass === 0 ? [wallet] : [],
+        networkReserveLamports: 0n,
+        minEstimatedNetLamports: 1n,
+      }));
+      assert.equal(r.decision, [cached ? 'unchanged' : 'active', 'review', 'unchanged'][pass]);
+      assert.equal(!!r.item.checkpoint.reviewDeferred, pass === 0);
+      previous = [JSON.parse(JSON.stringify(r.item.checkpoint))];
+    }
+  }
+});

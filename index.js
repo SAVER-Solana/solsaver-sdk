@@ -1344,6 +1344,11 @@ export async function* monitor(wallets, options = {}) {
     'INVALID_BATCH',
   );
   const recent = new Set(recentActivity.map(address));
+  const deferred = new Set(
+    (Array.isArray(rest.previous) ? rest.previous : [])
+      .filter((p) => p?.reviewDeferred === true)
+      .map((p) => p.wallet),
+  );
   for await (const item of scanChanges(wallets, {
     ...rest,
     minIntervalMs,
@@ -1358,11 +1363,15 @@ export async function* monitor(wallets, options = {}) {
       ((gross > networkReserveLamports ? gross - networkReserveLamports : 0n) *
         BigInt(10000 - cleanupFeeBps)) /
       10000n;
+    const needsReview = item.kind !== 'unchanged' || deferred.has(item.wallet);
+    if (needsReview && (recent.has(item.wallet) || item.result.reused)) {
+      item.checkpoint = { ...item.checkpoint, reviewDeferred: true };
+    }
     const decision = recent.has(item.wallet)
       ? 'active'
       : net < minEstimatedNetLamports
         ? 'below-minimum'
-        : item.kind === 'unchanged' || item.result.reused
+        : !needsReview || item.result.reused
           ? 'unchanged'
           : 'review';
     yield { item, decision, estimatedQuickNetLamports: net };

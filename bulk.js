@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-// Public CLI sources at SAVER-Solana/solsaver-cli bcb7bc75a9dd6ad3a11a231a8db584dc81c72dca.
+// Public CLI sources at SAVER-Solana/solsaver-cli 64696366635954f3dff3c71f37a6d64614068e32.
 const hashes = {
   authority: '62407f47977c2affefa39cb20e0ee87df08d39ba51a1b63ee0793a3d922da9b6',
   pricing: '8f87225e287ab82d0eb3ca99101796479280835c317cf027547226f28eccb752',
   'recipient-authorization': 'f8aef986f706e2c75ea44a13939de8f2d5dae17c19162a6c9f528bfd90ab5a94',
-  solsaver: 'ad30ead25abc9fc01978114ed6388c59b79bef100ea67f83adca383e690e3bc7',
+  solsaver: '64c78bd7c34f2d3a3dd454cf22fff738d13e90bbddb30a0a1abd1bdd0461907d',
   verify: 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1',
 };
 async function loadClient(ErrorType) {

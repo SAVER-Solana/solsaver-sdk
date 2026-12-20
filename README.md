@@ -9,7 +9,7 @@ Scan Solana wallets for recoverable account rent, inspect history and 40 scan mo
 Use Node.js 22+ and ES modules. Scanning has no runtime dependencies.
 
 ```sh
-npm install solsaver-sdk@0.8.0
+npm install solsaver-sdk@0.8.1
 ```
 
 Save as `scan.mjs` and run `node scan.mjs PUBLIC_ADDRESS`.
@@ -59,6 +59,10 @@ Start without previousFull, then persist each returned checkpoint privately per 
 - recoverySummary shows deduplicated bulk candidate gross in decimal lamports. Protocol and history rows can overlap and are never added as money. Zero bulk value does not rule out other findings.
 - After prepareBulk, job.estimate shows the modeled service fee, network reserve and net in decimal lamports for eligible bulk actions only. Actual proceeds require a finalized receipt. No all-protocol net amount is inferred.
 - Full scanChanges checkpoints now hash finding content. Watch findingsChanged for same-count changes, including the new findings-changed event. This is a review signal, not proof of profit. alert retains its quick-only threshold. Old checkpoints establish a fingerprint on the first new complete pass.
+
+## Upgrade to 0.8.1
+
+For local execution, update the CLI pin in the installation instructions below together with the SDK. The CLI now rejects ambiguous flags and fee limits requiring rounding. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
 
 ## Operator monitoring and referrals
 
@@ -217,7 +221,7 @@ For `BELOW_BULK_THRESHOLD` or `BULK_NOT_AVAILABLE`, offer private web review. On
 **This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. Install the exact optional CLI source alongside the SDK and commit your lockfile.
 
 ```sh
-npm install github:SAVER-Solana/solsaver-cli#bcb7bc75a9dd6ad3a11a231a8db584dc81c72dca
+npm install github:SAVER-Solana/solsaver-cli#64696366635954f3dff3c71f37a6d64614068e32
 ```
 
 Provide a Solana Kit compatible signer you control. The approval callback must return exactly `true`. Use an independent account-to-action map created by the operator. This example also requires a separate approval function from your application.

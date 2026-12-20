@@ -208,6 +208,7 @@ export declare function scanMetrics(result: Summary): {
 
 /** Private, JSON-compatible aggregate. Contains a public wallet address. */
 export interface ScanCheckpoint {
+  reviewDeferred?: boolean;
   fingerprint?: string;
   version: 1;
   mode: 'quick' | 'full';
