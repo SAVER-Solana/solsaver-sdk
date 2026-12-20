@@ -29,6 +29,24 @@ async function loadClient(ErrorType) {
   }
 }
 
+export function validRpc(rpc) {
+  if (typeof rpc !== 'string') return false;
+  try {
+    const endpoint = new URL(rpc);
+    const host = endpoint.hostname.replace(/\.+$/, '');
+    return (
+      endpoint.protocol === 'https:' &&
+      !endpoint.username &&
+      !endpoint.password &&
+      !!host &&
+      host !== 'solsaver.site' &&
+      !host.endsWith('.solsaver.site')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function run(
   job,
   scope,
@@ -39,21 +57,7 @@ export async function run(
   const fail = (code) => {
     throw new ErrorType(code);
   };
-  let endpoint;
-  try {
-    endpoint = new URL(rpc);
-  } catch {
-    fail('INVALID_RPC');
-  }
-  if (
-    typeof rpc !== 'string' ||
-    endpoint.protocol !== 'https:' ||
-    endpoint.username ||
-    endpoint.password ||
-    endpoint.hostname === 'solsaver.site' ||
-    endpoint.hostname.endsWith('.solsaver.site')
-  )
-    fail('INVALID_RPC');
+  if (!validRpc(rpc)) fail('INVALID_RPC');
   signal?.throwIfAborted();
   const { claim } = await loadClient(ErrorType);
   const root = 'https://solsaver.site/api/bulk/' + job.token;

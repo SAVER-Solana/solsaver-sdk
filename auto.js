@@ -1,3 +1,4 @@
+import { validRpc } from './bulk.js';
 import { mkdir, open, readFile, rename, unlink, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -17,14 +18,13 @@ async function independentlyFinalized(rpc, submissions, receipt, signal) {
         receipt.finalizedAccounts,
     'UNVERIFIED_SETTLEMENT',
   );
-  const endpoint = new URL(rpc);
+  requireValue(validRpc(rpc), 'INVALID_RPC');
   requireValue(
-    endpoint.protocol === 'https:' &&
-      !endpoint.username &&
-      !endpoint.password &&
-      endpoint.hostname !== 'solsaver.site' &&
-      !endpoint.hostname.endsWith('.solsaver.site'),
-    'INVALID_RPC',
+    new Set(submissions.map((s) => s.signature)).size === submissions.length &&
+      submissions.every(
+        (s) => Number.isSafeInteger(s.accounts) && s.accounts > 0,
+      ),
+    'UNVERIFIED_SETTLEMENT',
   );
   for (let i = 0; i < submissions.length; i += 256) {
     const signatures = submissions.slice(i, i + 256).map((x) => x.signature);
@@ -52,7 +52,9 @@ async function independentlyFinalized(rpc, submissions, receipt, signal) {
     requireValue(response.ok, 'FINALITY_UNAVAILABLE');
     const body = await response.json();
     requireValue(
-      body.result?.value?.length === signatures.length &&
+      !body.error &&
+        Array.isArray(body.result?.value) &&
+        body.result.value.length === signatures.length &&
         body.result.value.every(
           (x) => x?.confirmationStatus === 'finalized' && x.err === null,
         ),
@@ -130,6 +132,8 @@ export function makeAutoRecovery({
         integrationKey.length > 0,
       'INVALID_AUTO_POLICY',
     );
+    // Refuse configuration errors before creating a ticket or reserving the daily budget.
+    requireValue(validRpc(rpc), 'INVALID_RPC');
     const policy = Object.freeze({ ...p });
     signal?.throwIfAborted();
     await mkdir(stateDir, { recursive: true, mode: 0o700 });

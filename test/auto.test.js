@@ -218,3 +218,41 @@ test('premature trading lease release stops work before submission', async (t) =
   assert.equal(f.counters.execute, 0);
   assert.equal(f.counters.sign, 0);
 });
+
+test('invalid RPC never reserves funds or leaves a pending job', async (t) => {
+  const f = await fixture(t);
+  for (const rpc of [
+    'invalid',
+    'http://rpc.test',
+    'https://user:secret@rpc.test',
+    'https://solsaver.site',
+    'https://rpc.SOLSAVER.site./',
+  ]) {
+    await assert.rejects(f.run({ ...f.opts, rpc }), /INVALID_RPC/);
+  }
+  assert.equal(f.counters.scan, 0);
+  await assert.rejects(readFile(f.file), { code: 'ENOENT' });
+  assert.equal((await f.run(f.opts)).state, 'settled');
+});
+
+test('duplicate or invalid submission records cannot settle on restart', async (t) => {
+  const f = await fixture(t);
+  f.fail = true;
+  await assert.rejects(f.run(f.opts), /lost response/);
+  const state = JSON.parse(await readFile(f.file, 'utf8'));
+  const [row] = state.submissions;
+  const resume = makeAutoRecovery({
+    checkBulkStatus: async () => ({ state: 'complete', finalizedAccounts: 2 }),
+  });
+  for (const submissions of [
+    [row, row],
+    [
+      { ...row, accounts: 0 },
+      { signature: '3'.repeat(88), accounts: 2 },
+    ],
+  ]) {
+    await writeFile(f.file, JSON.stringify({ ...state, submissions }));
+    await assert.rejects(resume(f.opts), /UNVERIFIED_SETTLEMENT/);
+    assert.ok(JSON.parse(await readFile(f.file, 'utf8')).ticket);
+  }
+});
