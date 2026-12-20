@@ -31,7 +31,9 @@ export interface Scan extends Summary {
   readonly bulkInventory: BulkInventory;
   prepareBulk(policy: BulkPolicy): Promise<BulkJob>;
   /** Private one-time link. expiresAt is Unix time in milliseconds. */
-  createReviewLink(options?: Options): Promise<{ url: string; expiresAt: number }>;
+  createReviewLink(
+    options?: Options & { attribute?: boolean },
+  ): Promise<{ url: string; expiresAt: number }>;
 }
 export declare class SolsaverError extends Error {
   constructor(code: string, status?: number, retryAfterMs?: number);
@@ -39,7 +41,10 @@ export declare class SolsaverError extends Error {
   code: string;
   status?: number;
 }
-export declare function scan(wallet: string, options?: ScanOptions): Promise<Scan>;
+export declare function scan(
+  wallet: string,
+  options?: ScanOptions,
+): Promise<Scan>;
 export declare function summarize(report: unknown): Summary;
 
 export interface ScanOptions extends Options {
@@ -51,7 +56,10 @@ export interface FullOptions extends ScanOptions {
   /** Optional fresh token from the permitted SOLSAVER scan widget. */
   turnstileToken?: string;
   /** Deliver this one-time URL privately and return promptly. */
-  onHumanCheck?: (link: { url: string; expiresAt: number }) => void | Promise<void>;
+  onHumanCheck?: (link: {
+    url: string;
+    expiresAt: number;
+  }) => void | Promise<void>;
   onProgress?: (progress: {
     quickStatus: string;
     deepStatus: string;
@@ -80,10 +88,18 @@ export interface FullScan extends Scan {
     referencesChecked: number;
     referencesFound: number;
   };
-  modules: { name: string; status: string; findings: Finding[]; error?: string }[];
+  modules: {
+    name: string;
+    status: string;
+    findings: Finding[];
+    error?: string;
+  }[];
 }
 /** Request full engine coverage. Monetary totals still cover quick inventory only. */
-export declare function scanFull(wallet: string, options?: FullOptions): Promise<FullScan>;
+export declare function scanFull(
+  wallet: string,
+  options?: FullOptions,
+): Promise<FullScan>;
 
 export interface BulkInventory {
   readonly wallet: string;
@@ -142,7 +158,10 @@ export interface BulkJob {
   execute(options: {
     signer: { readonly address: string; signTransactions: Function };
     rpc: string;
-    approve: (quote: BulkQuote, accounts: readonly BulkAccount[]) => boolean | Promise<boolean>;
+    approve: (
+      quote: BulkQuote,
+      accounts: readonly BulkAccount[],
+    ) => boolean | Promise<boolean>;
     signal?: AbortSignal;
   }): Promise<BulkReceipt>;
 }
@@ -154,7 +173,10 @@ export interface BatchOptions extends ScanOptions {
 export interface FullBatchOptions extends ScanOptions {
   concurrency?: 1 | 2 | 3 | 4;
   mode: 'full';
-  onHumanCheck?: (wallet: string, link: { url: string; expiresAt: number }) => void | Promise<void>;
+  onHumanCheck?: (
+    wallet: string,
+    link: { url: string; expiresAt: number },
+  ) => void | Promise<void>;
   onProgress?: (
     wallet: string,
     progress: Parameters<NonNullable<FullOptions['onProgress']>>[0],
@@ -204,10 +226,28 @@ export interface ChangeOptions {
   minIncreaseLamports?: bigint;
 }
 export type ChangeItem<T extends Scan = Scan> =
-  | { kind: 'error'; wallet: string; ok: false; alert: false; error: SolsaverError | DOMException }
-  | { kind: 'partial' | 'stale'; wallet: string; ok: true; alert: false; result: T }
   | {
-      kind: 'first' | 'increase' | 'decrease' | 'counts-changed' | 'findings-changed' | 'unchanged';
+      kind: 'error';
+      wallet: string;
+      ok: false;
+      alert: false;
+      error: SolsaverError | DOMException;
+    }
+  | {
+      kind: 'partial' | 'stale';
+      wallet: string;
+      ok: true;
+      alert: false;
+      result: T;
+    }
+  | {
+      kind:
+        | 'first'
+        | 'increase'
+        | 'decrease'
+        | 'counts-changed'
+        | 'findings-changed'
+        | 'unchanged';
       wallet: string;
       ok: true;
       alert: boolean;
@@ -262,7 +302,28 @@ export declare function scanSmart(
   options?: SmartOptions,
 ): Promise<
   { reason: 'baseline' | 'activity' | 'interval' | 'recent' } & (
-    | { mode: 'full'; result: FullScan; checkpoint?: ScanCheckpoint; fullDeferred: false }
+    | {
+        mode: 'full';
+        result: FullScan;
+        checkpoint?: ScanCheckpoint;
+        fullDeferred: false;
+      }
     | { mode: 'quick'; result: Scan; fullDeferred: boolean }
   )
 >;
+export interface MonitorPolicy {
+  minEstimatedNetLamports: bigint;
+  networkReserveLamports: bigint;
+  cleanupFeeBps?: number;
+  recentActivity?: readonly string[];
+}
+export declare function monitor(
+  wallets: readonly string[],
+  options: (FullBatchOptions | (ScanOptions & { mode?: 'quick' })) &
+    ChangeOptions &
+    MonitorPolicy,
+): AsyncGenerator<{
+  item: ChangeItem<Scan | FullScan>;
+  decision: 'hold' | 'active' | 'below-minimum' | 'unchanged' | 'review';
+  estimatedQuickNetLamports?: bigint;
+}>;

@@ -7,7 +7,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 
 const site = 'https://solsaver.site';
 const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-const isId = (value) => typeof value === 'string' && /^[0-9a-f]{48}$/.test(value);
+const isId = (value) =>
+  typeof value === 'string' && /^[0-9a-f]{48}$/.test(value);
 
 export class SolsaverError extends Error {
   constructor(code, status, retryAfterMs) {
@@ -44,7 +45,10 @@ function money(value) {
 export function summarize(report) {
   const wallet = address(report?.wallet);
   const q = report.quick;
-  check(['complete', 'partial'].includes(report.quickStatus) && Array.isArray(q?.accounts));
+  check(
+    ['complete', 'partial'].includes(report.quickStatus) &&
+      Array.isArray(q?.accounts),
+  );
   check(q.wallet === wallet, 'WALLET_MISMATCH');
   const modules = report.protocols?.modules ?? {};
   check(typeof modules === 'object' && !Array.isArray(modules));
@@ -53,15 +57,22 @@ export function summarize(report) {
       typeof m?.status === 'string' &&
         (m.findings === undefined ||
           (Array.isArray(m.findings) &&
-            m.findings.every((f) => f && typeof f === 'object' && !Array.isArray(f)))),
+            m.findings.every(
+              (f) => f && typeof f === 'object' && !Array.isArray(f),
+            ))),
     );
     check(
-      m.findingCount === undefined || (Number.isSafeInteger(m.findingCount) && m.findingCount >= 0),
+      m.findingCount === undefined ||
+        (Number.isSafeInteger(m.findingCount) && m.findingCount >= 0),
     );
   }
-  check(Array.isArray(q.warnings ?? []) && Array.isArray(q.excessWarnings ?? []));
+  check(
+    Array.isArray(q.warnings ?? []) && Array.isArray(q.excessWarnings ?? []),
+  );
   const blocked = new Set(
-    (modules['meteora-damm-v2-positions']?.findings ?? []).map((f) => f.nftAccount),
+    (modules['meteora-damm-v2-positions']?.findings ?? []).map(
+      (f) => f.nftAccount,
+    ),
   );
   const seen = new Set();
   let emptyLamports = 0n,
@@ -72,9 +83,15 @@ export function summarize(report) {
     const key = address(row?.account);
     check(!seen.has(key), 'DUPLICATE_ACCOUNT');
     seen.add(key);
-    if (blocked.has(key) || row.isNative || row.tokenOwnerMatches === false) continue;
+    if (blocked.has(key) || row.isNative || row.tokenOwnerMatches === false)
+      continue;
     if (row.status === 'candidate') {
-      if (row.closureBlocked || row.closeAuthorityMatches === false || row.lamports === 0) continue;
+      if (
+        row.closureBlocked ||
+        row.closeAuthorityMatches === false ||
+        row.lamports === 0
+      )
+        continue;
       emptyLamports += money(row.lamports);
       emptyAccounts++;
     } else if (row.excessEligible === true && row.excessLamports != null) {
@@ -90,7 +107,10 @@ export function summarize(report) {
     wallet,
     scannedAt: q.scannedAt,
     reused: report.reused === true,
-    complete: report.quickStatus === 'complete' && q.complete === true && !warnings.length,
+    complete:
+      report.quickStatus === 'complete' &&
+      q.complete === true &&
+      !warnings.length,
     warnings,
     emptyAccounts,
     excessAccounts,
@@ -106,14 +126,21 @@ export function summarize(report) {
   };
 }
 
-async function request(path, body, signal, paged = true, base = '/api/scans', integrationKey) {
+async function request(
+  path,
+  body,
+  signal,
+  paged = true,
+  base = '/api/scans',
+  integrationKey,
+) {
   if (integrationKey !== undefined)
     check(
       typeof integrationKey === 'string' &&
         /^ss_[a-f0-9]{64}$/.test(integrationKey) &&
         base === '/api/scans' &&
         body &&
-        (path === '' || /^\/[a-f0-9]{48}\/bulk$/.test(path)),
+        (path === '' || /^\/[a-f0-9]{48}\/(bulk|wallet-handoff)$/.test(path)),
       'INVALID_INTEGRATION_KEY',
     );
   signal.throwIfAborted();
@@ -124,7 +151,9 @@ async function request(path, body, signal, paged = true, base = '/api/scans', in
       signal,
       headers: {
         'content-type': 'application/json',
-        ...(integrationKey ? { authorization: 'Bearer ' + integrationKey } : {}),
+        ...(integrationKey
+          ? { authorization: 'Bearer ' + integrationKey }
+          : {}),
         ...(paged ? { 'x-solsaver-report': 'paged-nonces' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -138,11 +167,14 @@ async function request(path, body, signal, paged = true, base = '/api/scans', in
           : /^[A-Za-z]{3}, /.test(hint)
             ? Date.parse(hint) - Date.now()
             : NaN;
-      const retryAfterMs = Number.isSafeInteger(delay) ? Math.max(0, delay) : undefined;
+      const retryAfterMs = Number.isSafeInteger(delay)
+        ? Math.max(0, delay)
+        : undefined;
       const detail = await response.json().catch(() => null);
       signal.throwIfAborted();
       if (
         [
+          'QUICK_ONLY',
           'INTEGRATION_DENIED',
           'INTEGRATION_LIMIT',
           'INTEGRATION_UNAVAILABLE',
@@ -179,7 +211,10 @@ async function request(path, body, signal, paged = true, base = '/api/scans', in
 }
 
 function deadline({ signal, timeoutMs = 60000 }, max = 300000) {
-  check(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= max, 'INVALID_TIMEOUT');
+  check(
+    Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= max,
+    'INVALID_TIMEOUT',
+  );
   const timeout = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
@@ -209,7 +244,7 @@ export async function scan(wallet, options = {}) {
         const summary = summarize({ ...report, reused });
         return {
           ...summary,
-          createReviewLink: reviewLink(id),
+          createReviewLink: reviewLink(id, integrationKey),
           ...bulkActions(report, summary.complete, integrationKey),
         };
       }
@@ -230,19 +265,30 @@ export async function scan(wallet, options = {}) {
     }
   } finally {
     if (id)
-      await request('/' + id + '/release', { clientId }, AbortSignal.timeout(1500)).catch(() => {});
+      await request(
+        '/' + id + '/release',
+        { clientId },
+        AbortSignal.timeout(1500),
+      ).catch(() => {});
   }
 }
 
-function reviewLink(id) {
+function reviewLink(id, integrationKey) {
   return async function createReviewLink(options = {}) {
+    const attribute = options.attribute === true;
+    check(!attribute || integrationKey, 'INTEGRATION_REQUIRED');
     const link = await request(
       '/' + id + '/wallet-handoff',
       { purpose: 'browser' },
       deadline(options),
+      true,
+      '/api/scans',
+      attribute ? integrationKey : undefined,
     );
     check(
-      isId(link?.token) && Number.isSafeInteger(link.expiresAt) && link.expiresAt > Date.now(),
+      isId(link?.token) &&
+        Number.isSafeInteger(link.expiresAt) &&
+        link.expiresAt > Date.now(),
       'INVALID_HANDOFF',
     );
     return { url: site + '/#handoff=' + link.token, expiresAt: link.expiresAt };
@@ -260,7 +306,11 @@ function fullResult(report, reused, integrationKey) {
   check(report.quick && report.history && report.protocols);
   const quick = summarize({ ...report, reused });
   const { history, protocols, deepStatus } = report;
-  check(Array.isArray(history?.findings) && Array.isArray(history.nonces) && !history.noncePage);
+  check(
+    Array.isArray(history?.findings) &&
+      Array.isArray(history.nonces) &&
+      !history.noncePage,
+  );
   check(
     protocols?.modules &&
       typeof protocols.modules === 'object' &&
@@ -278,14 +328,20 @@ function fullResult(report, reused, integrationKey) {
       Array.isArray(manifest.names) &&
       manifest.names.every((n) => typeof n === 'string') &&
       manifest.names.length > 0);
-  const required = new Set([...expectedModules, ...(supported && manifest ? manifest.names : [])]);
-  const missingModules = [...required].filter((n) => !Object.hasOwn(protocols.modules, n));
+  const required = new Set([
+    ...expectedModules,
+    ...(supported && manifest ? manifest.names : []),
+  ]);
+  const missingModules = [...required].filter(
+    (n) => !Object.hasOwn(protocols.modules, n),
+  );
   const incompleteModules = modules
     .filter(
       (m) =>
         m.status !== 'complete' ||
         m.error ||
-        (protocols.modules[m.name].findingCount ?? m.findings.length) !== m.findings.length,
+        (protocols.modules[m.name].findingCount ?? m.findings.length) !==
+          m.findings.length,
     )
     .map((m) => m.name);
   const coverage = {
@@ -309,7 +365,8 @@ function fullResult(report, reused, integrationKey) {
       (m) =>
         m.status === 'complete' &&
         !m.error &&
-        (protocols.modules[m.name].findingCount ?? m.findings.length) === m.findings.length,
+        (protocols.modules[m.name].findingCount ?? m.findings.length) ===
+          m.findings.length,
     );
   return {
     ...quick,
@@ -328,7 +385,7 @@ function fullResult(report, reused, integrationKey) {
       referencesFound: history.referencesFound,
     },
     modules,
-    createReviewLink: reviewLink(report.id),
+    createReviewLink: reviewLink(report.id, integrationKey),
     ...bulkActions(report, complete, integrationKey),
   };
 }
@@ -336,8 +393,14 @@ function fullResult(report, reused, integrationKey) {
 export async function scanFull(wallet, options = {}) {
   address(wallet);
   const { onHumanCheck, onProgress, turnstileToken } = options;
-  check(onHumanCheck === undefined || typeof onHumanCheck === 'function', 'INVALID_CALLBACK');
-  check(onProgress === undefined || typeof onProgress === 'function', 'INVALID_CALLBACK');
+  check(
+    onHumanCheck === undefined || typeof onHumanCheck === 'function',
+    'INVALID_CALLBACK',
+  );
+  check(
+    onProgress === undefined || typeof onProgress === 'function',
+    'INVALID_CALLBACK',
+  );
   check(
     turnstileToken === undefined ||
       (typeof turnstileToken === 'string' &&
@@ -384,7 +447,8 @@ export async function scanFull(wallet, options = {}) {
       validate(report, wallet, id);
       id = report.id;
       const { quickStatus, deepStatus } = report;
-      if (['failed', 'interrupted'].includes(quickStatus)) throw new SolsaverError('SCAN_FAILED');
+      if (['failed', 'interrupted'].includes(quickStatus))
+        throw new SolsaverError('SCAN_FAILED');
       check([...active, 'complete', 'partial'].includes(quickStatus));
       check(
         [
@@ -399,7 +463,9 @@ export async function scanFull(wallet, options = {}) {
         ].includes(deepStatus),
       );
       check(
-        Object.values(report.protocols?.modules ?? {}).every((m) => typeof m?.status === 'string'),
+        Object.values(report.protocols?.modules ?? {}).every(
+          (m) => typeof m?.status === 'string',
+        ),
       );
       onProgress?.({
         quickStatus,
@@ -412,7 +478,8 @@ export async function scanFull(wallet, options = {}) {
       if (deepStatus === 'not-requested' && waiting) {
         if (!prompted && !active.includes(quickStatus)) {
           check(
-            report.canResume !== false && !(Date.parse(report.deadlineAt) <= Date.now()),
+            report.canResume !== false &&
+              !(Date.parse(report.deadlineAt) <= Date.now()),
             'SCAN_TIME_LIMIT',
           );
           const link = await reviewLink(id)({ signal });
@@ -431,7 +498,11 @@ export async function scanFull(wallet, options = {}) {
         }
       } else {
         waiting = false;
-        if (['failed', 'blocked', 'interrupted', 'not-requested'].includes(deepStatus))
+        if (
+          ['failed', 'blocked', 'interrupted', 'not-requested'].includes(
+            deepStatus,
+          )
+        )
           throw new SolsaverError('DEEP_SCAN_FAILED');
         if (
           ['complete', 'partial', 'paused'].includes(deepStatus) &&
@@ -469,7 +540,11 @@ export async function scanFull(wallet, options = {}) {
     }
   } finally {
     if (id)
-      await request('/' + id + '/release', { clientId }, AbortSignal.timeout(1500)).catch(() => {});
+      await request(
+        '/' + id + '/release',
+        { clientId },
+        AbortSignal.timeout(1500),
+      ).catch(() => {});
   }
 }
 
@@ -479,14 +554,16 @@ function bulkActions(report, complete, integrationKey) {
   const requester = randomUUID();
   const scope = new Map();
   const protectedAccounts = new Set(
-    (report.protocols?.modules?.['meteora-damm-v2-positions']?.findings ?? []).map(
-      (f) => f.nftAccount,
-    ),
+    (
+      report.protocols?.modules?.['meteora-damm-v2-positions']?.findings ?? []
+    ).map((f) => f.nftAccount),
   );
   const seen = new Set();
   const rows = [
     ...report.quick.accounts,
-    ...(report.history?.findings ?? []).filter((f) => f.type === 'token-account'),
+    ...(report.history?.findings ?? []).filter(
+      (f) => f.type === 'token-account',
+    ),
   ];
   let gross = 0n,
     close = 0;
@@ -522,19 +599,37 @@ function bulkActions(report, complete, integrationKey) {
       historyRows: report.history?.findings?.length ?? null,
       quoteRequired: true,
     }),
-    async prepareBulk({ maxFeeBps, minEstimatedNetLamports, timeoutMs, signal } = {}) {
+    async prepareBulk({
+      maxFeeBps,
+      minEstimatedNetLamports,
+      timeoutMs,
+      signal,
+    } = {}) {
       check(complete, 'INCOMPLETE_SCAN');
-      check(Number.isInteger(maxFeeBps) && maxFeeBps >= 0 && maxFeeBps <= 1000, 'INVALID_FEE_CAP');
       check(
-        typeof minEstimatedNetLamports === 'bigint' && minEstimatedNetLamports > 0n,
+        Number.isInteger(maxFeeBps) && maxFeeBps >= 0 && maxFeeBps <= 1000,
+        'INVALID_FEE_CAP',
+      );
+      check(
+        typeof minEstimatedNetLamports === 'bigint' &&
+          minEstimatedNetLamports > 0n,
         'INVALID_MINIMUM',
       );
-      check(scope.size > 0 && gross >= minEstimatedNetLamports, 'BELOW_MINIMUM');
+      check(
+        scope.size > 0 && gross >= minEstimatedNetLamports,
+        'BELOW_MINIMUM',
+      );
       check(!creating, 'BULK_BUSY');
       creating = true;
       try {
         const timeout = deadline({ timeoutMs, signal });
-        const config = await request('', undefined, timeout, false, '/api/config');
+        const config = await request(
+          '',
+          undefined,
+          timeout,
+          false,
+          '/api/config',
+        );
         const bulk = config?.bulk;
         check(
           config?.network === 'mainnet-beta' &&
@@ -549,13 +644,26 @@ function bulkActions(report, complete, integrationKey) {
             (await request(path, undefined, timeout))?.available === true,
             'BULK_NOT_AVAILABLE',
           );
-        const job = await request(path, { requester }, timeout, true, '/api/scans', integrationKey);
+        const job = await request(
+          path,
+          { requester },
+          timeout,
+          true,
+          '/api/scans',
+          integrationKey,
+        );
         check(
-          isId(job?.token) && isId(job.id) && job.wallet === wallet && job.transactionVersion === 1,
+          isId(job?.token) &&
+            isId(job.id) &&
+            job.wallet === wallet &&
+            job.transactionVersion === 1,
           'INVALID_JOB',
         );
         check(address(job.serviceWallet) !== wallet, 'INVALID_RECIPIENT');
-        check(job.expired === false && Date.parse(job.expiresAt) > Date.now(), 'EXPIRED_JOB');
+        check(
+          job.expired === false && Date.parse(job.expiresAt) > Date.now(),
+          'EXPIRED_JOB',
+        );
         const { estimate: e, serviceFeeBps: bps, batches } = job;
         check(
           e?.accounts === scope.size &&
@@ -567,7 +675,10 @@ function bulkActions(report, complete, integrationKey) {
             batches <= scope.size,
           'SCOPE_MISMATCH',
         );
-        check(Number.isSafeInteger(bps) && bps >= 0 && bps <= maxFeeBps, 'FEE_LIMIT');
+        check(
+          Number.isSafeInteger(bps) && bps >= 0 && bps <= maxFeeBps,
+          'FEE_LIMIT',
+        );
         // Allow for the CLI's full priority ceiling and base cost for each planned transaction.
         const reserve = 105000n * BigInt(batches);
         const estimatedNet = ((gross - reserve) * BigInt(10000 - bps)) / 10000n;
@@ -586,7 +697,9 @@ function bulkActions(report, complete, integrationKey) {
         return Object.freeze({
           quote,
           accounts: Object.freeze(
-            [...scope].map(([account, kind]) => Object.freeze({ account, kind })),
+            [...scope].map(([account, kind]) =>
+              Object.freeze({ account, kind }),
+            ),
           ),
           estimate: Object.freeze({
             scope: 'bulk',
@@ -621,7 +734,10 @@ function bulkActions(report, complete, integrationKey) {
           },
           async execute(options) {
             check(!running, 'BULK_BUSY');
-            check(complete && Date.parse(job.expiresAt) > Date.now(), 'EXPIRED_JOB');
+            check(
+              complete && Date.parse(job.expiresAt) > Date.now(),
+              'EXPIRED_JOB',
+            );
             check(
               options?.signer?.address === wallet &&
                 typeof options.signer.signTransactions === 'function',
@@ -631,7 +747,10 @@ function bulkActions(report, complete, integrationKey) {
             running = true;
             try {
               const { run } = await import('./bulk.js');
-              return receipt(await run(job, scope, quote, options, SolsaverError), job);
+              return receipt(
+                await run(job, scope, quote, options, SolsaverError),
+                job,
+              );
             } finally {
               running = false;
             }
@@ -662,7 +781,9 @@ function receipt(data, job) {
   check(
     net + service <= gross &&
       service * 10000n <= (net + service) * BigInt(job.serviceFeeBps) &&
-      [done.accounts, skipped, failed.accounts].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+      [done.accounts, skipped, failed.accounts].every(
+        (n) => Number.isSafeInteger(n) && n >= 0,
+      ) &&
       done.accounts + skipped + failed.accounts <= job.estimate.accounts,
     'INVALID_RECEIPT',
   );
@@ -689,7 +810,14 @@ function receipt(data, job) {
 
 // Only keep a bounded window of results. No automatic retries or signing.
 export async function* scanMany(wallets, options = {}) {
-  const { mode = 'quick', concurrency = 1, signal, timeoutMs, onHumanCheck, onProgress } = options;
+  const {
+    mode = 'quick',
+    concurrency = 1,
+    signal,
+    timeoutMs,
+    onHumanCheck,
+    onProgress,
+  } = options;
   check(mode === 'quick' || mode === 'full', 'INVALID_MODE');
   check(
     Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= 4,
@@ -698,7 +826,10 @@ export async function* scanMany(wallets, options = {}) {
   check(Array.isArray(wallets) && wallets.length <= 1000, 'INVALID_BATCH');
   check(options.turnstileToken === undefined, 'INVALID_TOKEN');
   for (const fn of [onProgress, onHumanCheck])
-    check(fn === undefined || (mode === 'full' && typeof fn === 'function'), 'INVALID_CALLBACK');
+    check(
+      fn === undefined || (mode === 'full' && typeof fn === 'function'),
+      'INVALID_CALLBACK',
+    );
   if (timeoutMs !== undefined)
     check(
       Number.isSafeInteger(timeoutMs) &&
@@ -710,19 +841,27 @@ export async function* scanMany(wallets, options = {}) {
   const unique = [...new Set(wallets)];
   for (const wallet of unique) address(wallet);
   const controller = new AbortController();
-  const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const combined = signal
+    ? AbortSignal.any([signal, controller.signal])
+    : controller.signal;
   const pending = new Map();
   let next = 0,
     stopped = false;
   async function runOne(wallet) {
     try {
-      const shared = { signal: combined, timeoutMs, integrationKey: options.integrationKey };
+      const shared = {
+        signal: combined,
+        timeoutMs,
+        integrationKey: options.integrationKey,
+      };
       const result =
         mode === 'full'
           ? await scanFull(wallet, {
               ...shared,
-              onHumanCheck: onHumanCheck && ((link) => onHumanCheck(wallet, link)),
-              onProgress: onProgress && ((progress) => onProgress(wallet, progress)),
+              onHumanCheck:
+                onHumanCheck && ((link) => onHumanCheck(wallet, link)),
+              onProgress:
+                onProgress && ((progress) => onProgress(wallet, progress)),
             })
           : await scan(wallet, shared);
       return { wallet, ok: true, result };
@@ -738,6 +877,7 @@ export async function* scanMany(wallets, options = {}) {
           'SCAN_BUDGET',
           'SCAN_BUDGET_DEEP',
           'SCAN_REQUEST_LIMIT',
+          'QUICK_ONLY',
           'INTEGRATION_DENIED',
           'INTEGRATION_LIMIT',
           'INTEGRATION_UNAVAILABLE',
@@ -764,7 +904,8 @@ export async function* scanMany(wallets, options = {}) {
       if (item.fatal) throw item.error;
       yield item;
     }
-    if (stopped && next < unique.length) throw new SolsaverError('BATCH_STOPPED');
+    if (stopped && next < unique.length)
+      throw new SolsaverError('BATCH_STOPPED');
   } finally {
     controller.abort();
     await Promise.allSettled(pending.values());
@@ -793,8 +934,14 @@ function observation(raw, mode) {
   const invalid = 'INVALID_CHECKPOINT';
   check(raw?.version === 1 && raw.mode === mode, invalid);
   const wallet = address(raw.wallet);
-  const { scannedAt, quickGrossLamports, emptyAccounts, excessAccounts, historyFindings, nonces } =
-    raw;
+  const {
+    scannedAt,
+    quickGrossLamports,
+    emptyAccounts,
+    excessAccounts,
+    historyFindings,
+    nonces,
+  } = raw;
   check(
     typeof scannedAt === 'string' &&
       Number.isFinite(Date.parse(scannedAt)) &&
@@ -803,7 +950,8 @@ function observation(raw, mode) {
     invalid,
   );
   check(
-    typeof quickGrossLamports === 'string' && /^(0|[1-9][0-9]{0,39})$/.test(quickGrossLamports),
+    typeof quickGrossLamports === 'string' &&
+      /^(0|[1-9][0-9]{0,39})$/.test(quickGrossLamports),
     invalid,
   );
   check(validCount(emptyAccounts) && validCount(excessAccounts), invalid);
@@ -843,11 +991,16 @@ function observation(raw, mode) {
     historyFindings,
     nonces,
     protocols,
-    ...(raw.fingerprint === undefined ? {} : { fingerprint: validFingerprint(raw.fingerprint) }),
+    ...(raw.fingerprint === undefined
+      ? {}
+      : { fingerprint: validFingerprint(raw.fingerprint) }),
   };
 }
 function validFingerprint(value) {
-  check(typeof value === 'string' && /^[a-f0-9]{64}$/.test(value), 'INVALID_CHECKPOINT');
+  check(
+    typeof value === 'string' && /^[a-f0-9]{64}$/.test(value),
+    'INVALID_CHECKPOINT',
+  );
   return value;
 }
 function fingerprint(report) {
@@ -858,14 +1011,20 @@ function fingerprint(report) {
         .sort()
         .filter(
           (k) =>
-            !['checkedAt', 'scannedAt', 'fetchedAt', 'updatedAt', 'slot', 'contextSlot'].includes(
-              k,
-            ),
+            ![
+              'checkedAt',
+              'scannedAt',
+              'fetchedAt',
+              'updatedAt',
+              'slot',
+              'contextSlot',
+            ].includes(k),
         )
         .map((k) => [k, normalize(value[k])]);
     return value;
   };
-  const rows = (list) => list.map((row) => JSON.stringify(normalize(row))).sort();
+  const rows = (list) =>
+    list.map((row) => JSON.stringify(normalize(row))).sort();
   return createHash('sha256')
     .update(
       JSON.stringify([
@@ -887,10 +1046,19 @@ export async function* scanChanges(wallets, options = {}) {
     ...rest
   } = options;
   check(Array.isArray(wallets) && wallets.length <= 1000, 'INVALID_BATCH');
-  check(Array.isArray(previous) && previous.length <= 1000, 'INVALID_CHECKPOINT');
+  check(
+    Array.isArray(previous) && previous.length <= 1000,
+    'INVALID_CHECKPOINT',
+  );
   check(mode === 'quick' || mode === 'full', 'INVALID_MODE');
-  check(Number.isSafeInteger(minIntervalMs) && minIntervalMs >= 0, 'INVALID_INTERVAL');
-  check(typeof minIncreaseLamports === 'bigint' && minIncreaseLamports > 0n, 'INVALID_MINIMUM');
+  check(
+    Number.isSafeInteger(minIntervalMs) && minIntervalMs >= 0,
+    'INVALID_INTERVAL',
+  );
+  check(
+    typeof minIncreaseLamports === 'bigint' && minIncreaseLamports > 0n,
+    'INVALID_MINIMUM',
+  );
   const byWallet = new Map();
   for (const raw of previous) {
     const entry = observation(raw, mode);
@@ -900,7 +1068,9 @@ export async function* scanChanges(wallets, options = {}) {
   const now = Date.now();
   const due = Array.from(new Set(wallets)).filter((wallet) => {
     const old = byWallet.get(address(wallet));
-    return !old || !minIntervalMs || now - Date.parse(old.scannedAt) >= minIntervalMs;
+    return (
+      !old || !minIntervalMs || now - Date.parse(old.scannedAt) >= minIntervalMs
+    );
   });
   for await (const item of scanMany(due, { ...rest, mode })) {
     if (!item.ok) {
@@ -916,7 +1086,11 @@ export async function* scanChanges(wallets, options = {}) {
       time > Date.now() + 60000 ||
       (old && time < Date.parse(old.scannedAt))
     ) {
-      yield { ...item, kind: result.complete ? 'stale' : 'partial', alert: false };
+      yield {
+        ...item,
+        kind: result.complete ? 'stale' : 'partial',
+        alert: false,
+      };
       continue;
     }
     const current = observation(
@@ -928,7 +1102,8 @@ export async function* scanChanges(wallets, options = {}) {
         quickGrossLamports: result.grossLamports.toString(),
         emptyAccounts: result.emptyAccounts,
         excessAccounts: result.excessAccounts,
-        historyFindings: mode === 'full' ? result.history.findings.length : null,
+        historyFindings:
+          mode === 'full' ? result.history.findings.length : null,
         nonces: mode === 'full' ? result.history.nonces.length : null,
         protocols: mode === 'full' ? result.protocols : [],
         fingerprint: mode === 'full' ? fingerprint(result) : undefined,
@@ -944,7 +1119,9 @@ export async function* scanChanges(wallets, options = {}) {
         old.nonces !== current.nonces ||
         JSON.stringify(old.protocols) !== JSON.stringify(current.protocols));
     const findingsChanged =
-      !!old?.fingerprint && mode === 'full' && old.fingerprint !== current.fingerprint;
+      !!old?.fingerprint &&
+      mode === 'full' &&
+      old.fingerprint !== current.fingerprint;
     const kind = !old
       ? 'first'
       : delta > 0n
@@ -970,7 +1147,8 @@ export async function* scanChanges(wallets, options = {}) {
 
 // A status ticket is a secret. Reconciliation never replays a signed batch.
 export async function checkBulkStatus(ticket, options = {}) {
-  const { version, token, id, wallet, serviceWallet, serviceFeeBps, accounts } = ticket ?? {};
+  const { version, token, id, wallet, serviceWallet, serviceFeeBps, accounts } =
+    ticket ?? {};
   check(
     version === 1 &&
       isId(token) &&
@@ -983,9 +1161,21 @@ export async function checkBulkStatus(ticket, options = {}) {
     'INVALID_TICKET',
   );
   check(address(wallet) !== address(serviceWallet), 'INVALID_RECIPIENT');
-  const data = await request('/' + token, undefined, deadline(options), false, '/api/bulk');
+  const data = await request(
+    '/' + token,
+    undefined,
+    deadline(options),
+    false,
+    '/api/bulk',
+  );
   check(data?.estimate?.accounts === accounts, 'INVALID_RECEIPT');
-  return receipt(data, { id, wallet, serviceWallet, serviceFeeBps, estimate: { accounts } });
+  return receipt(data, {
+    id,
+    wallet,
+    serviceWallet,
+    serviceFeeBps,
+    estimate: { accounts },
+  });
 }
 
 // Approve a single matching execution. Never learn an allowlist from the job.
@@ -1000,7 +1190,10 @@ export function createBulkApproval(policy) {
     expiresAt,
   } = policy ?? {};
   check(address(wallet) !== address(serviceWallet), 'INVALID_RECIPIENT');
-  check(Number.isInteger(maxFeeBps) && maxFeeBps >= 0 && maxFeeBps <= 1000, 'INVALID_FEE_CAP');
+  check(
+    Number.isInteger(maxFeeBps) && maxFeeBps >= 0 && maxFeeBps <= 1000,
+    'INVALID_FEE_CAP',
+  );
   check(
     typeof minEstimatedNetLamports === 'bigint' &&
       minEstimatedNetLamports > 0n &&
@@ -1008,12 +1201,18 @@ export function createBulkApproval(policy) {
       maxNetworkReserveLamports > 0n,
     'INVALID_MINIMUM',
   );
-  check(Number.isSafeInteger(expiresAt) && expiresAt > Date.now(), 'INVALID_EXPIRY');
+  check(
+    Number.isSafeInteger(expiresAt) && expiresAt > Date.now(),
+    'INVALID_EXPIRY',
+  );
   check(Array.isArray(allowed) && allowed.length > 0, 'INVALID_ALLOWLIST');
   const scope = new Map();
   for (const row of allowed) {
     const key = address(row?.account);
-    check(!scope.has(key) && ['token', 'token-excess'].includes(row.kind), 'INVALID_ALLOWLIST');
+    check(
+      !scope.has(key) && ['token', 'token-excess'].includes(row.kind),
+      'INVALID_ALLOWLIST',
+    );
     scope.set(key, row.kind);
   }
   let consumed = false;
@@ -1039,7 +1238,11 @@ export function createBulkApproval(policy) {
       return false;
     const remaining = new Map(scope);
     for (const row of accounts) {
-      if (!remaining.has(row?.account) || remaining.get(row.account) !== row.kind) return false;
+      if (
+        !remaining.has(row?.account) ||
+        remaining.get(row.account) !== row.kind
+      )
+        return false;
       remaining.delete(row.account);
     }
     consumed = true;
@@ -1064,7 +1267,8 @@ export async function scanSmart(wallet, options = {}) {
     'INVALID_POLICY',
   );
   address(wallet);
-  const previous = previousFull === undefined ? null : observation(previousFull, 'full');
+  const previous =
+    previousFull === undefined ? null : observation(previousFull, 'full');
   check(!previous || previous.wallet === wallet, 'WALLET_MISMATCH');
   const reason = !previous
     ? 'baseline'
@@ -1083,7 +1287,8 @@ export async function scanSmart(wallet, options = {}) {
       checkpoint:
         result.complete &&
         result.scannedAt &&
-        (!previous || Date.parse(result.scannedAt) >= Date.parse(previous.scannedAt))
+        (!previous ||
+          Date.parse(result.scannedAt) >= Date.parse(previous.scannedAt))
           ? observation(
               {
                 version: 1,
@@ -1109,4 +1314,57 @@ export async function scanSmart(wallet, options = {}) {
     integrationKey: options.integrationKey,
   });
   return { mode: 'quick', reason, result, fullDeferred: reason !== 'recent' };
+}
+
+// One pass per schedule. Never creates a job, signs or sends a transaction.
+export async function* monitor(wallets, options = {}) {
+  const {
+    minEstimatedNetLamports,
+    networkReserveLamports,
+    cleanupFeeBps = 1000,
+    recentActivity = [],
+    minIntervalMs = 3600000,
+    ...rest
+  } = options;
+  check(
+    typeof minEstimatedNetLamports === 'bigint' &&
+      minEstimatedNetLamports > 0n &&
+      typeof networkReserveLamports === 'bigint' &&
+      networkReserveLamports >= 0n,
+    'INVALID_MINIMUM',
+  );
+  check(
+    Number.isSafeInteger(cleanupFeeBps) &&
+      cleanupFeeBps >= 0 &&
+      cleanupFeeBps <= 10000,
+    'INVALID_FEE_CAP',
+  );
+  check(
+    Array.isArray(recentActivity) && recentActivity.length <= 1000,
+    'INVALID_BATCH',
+  );
+  const recent = new Set(recentActivity.map(address));
+  for await (const item of scanChanges(wallets, {
+    ...rest,
+    minIntervalMs,
+    concurrency: 1,
+  })) {
+    if (!('checkpoint' in item)) {
+      yield { item, decision: 'hold' };
+      continue;
+    }
+    const gross = item.result.grossLamports;
+    const net =
+      ((gross > networkReserveLamports ? gross - networkReserveLamports : 0n) *
+        BigInt(10000 - cleanupFeeBps)) /
+      10000n;
+    const decision = recent.has(item.wallet)
+      ? 'active'
+      : net < minEstimatedNetLamports
+        ? 'below-minimum'
+        : item.kind === 'unchanged' || item.result.reused
+          ? 'unchanged'
+          : 'review';
+    yield { item, decision, estimatedQuickNetLamports: net };
+  }
 }

@@ -9,7 +9,7 @@ Scan Solana wallets for recoverable account rent, inspect history and 40 scan mo
 Use Node.js 22+ and ES modules. Scanning has no runtime dependencies.
 
 ```sh
-npm install solsaver-sdk@0.7.0
+npm install solsaver-sdk@0.8.0
 ```
 
 Save as `scan.mjs` and run `node scan.mjs PUBLIC_ADDRESS`.
@@ -59,6 +59,29 @@ Start without previousFull, then persist each returned checkpoint privately per 
 - recoverySummary shows deduplicated bulk candidate gross in decimal lamports. Protocol and history rows can overlap and are never added as money. Zero bulk value does not rule out other findings.
 - After prepareBulk, job.estimate shows the modeled service fee, network reserve and net in decimal lamports for eligible bulk actions only. Actual proceeds require a finalized receipt. No all-protocol net amount is inferred.
 - Full scanChanges checkpoints now hash finding content. Watch findingsChanged for same-count changes, including the new findings-changed event. This is a review signal, not proof of profit. alert retains its quick-only threshold. Old checkpoints establish a fingerprint on the first new complete pass.
+
+## Operator monitoring and referrals
+
+Run one read-only pass from a scheduler. Start with the current cleanup rate and a conservative network reserve for the entire wallet. Supply recent trading activity yourself. The SDK cannot tell which accounts your strategy will reopen. Keep the previous complete checkpoints privately and merge each returned checkpoint by wallet and mode.
+
+```js
+import { monitor } from 'solsaver-sdk'
+for await (const event of monitor(process.argv.slice(2), {
+  minEstimatedNetLamports: 100_000_000n,
+  networkReserveLamports: 1_000_000n,
+  cleanupFeeBps: 1000,
+  recentActivity: [],
+  integrationKey: process.env.SOLSAVER_INTEGRATION_KEY
+})) {
+  console.log(event.decision, event.estimatedQuickNetLamports?.toString())
+}
+```
+
+This estimate covers quick inventory only. A review signal never authorizes signing. Treat partial, stale or failed results as unknown. For changing deep findings, inspect the underlying event separately. Run at most three new scans per minute under the default public service limit. Stop on quota errors.
+
+[Partner pilot](https://solsaver.site/partners) · [Button builder](https://solsaver.site/embed) · [Operator tools](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/tools)
+
+For a consenting owner, call `report.createReviewLink({ attribute: true })` after a keyed scan. This sends the integration key to the first-party handoff endpoint and associates the private handoff with that integration. The key stays out of URLs. On consumption, the browser uses a one-hour first-party attribution cookie. Default links omit the key. Deliver links privately. Pilot attribution does not create any right to payment. Trial keys support quick scans only. Read `GET /api/sdk/usage` on solsaver.site using Bearer authorization before scheduling.
 
 ## Authorized automation
 

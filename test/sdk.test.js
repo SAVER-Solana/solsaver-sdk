@@ -1,6 +1,8 @@
 import { expectedModules } from 'solsaver-sdk';
 const emptyModules = () =>
-  Object.fromEntries(expectedModules.map((name) => [name, { status: 'complete', findings: [] }]));
+  Object.fromEntries(
+    expectedModules.map((name) => [name, { status: 'complete', findings: [] }]),
+  );
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scan, summarize, SolsaverError } from 'solsaver-sdk';
@@ -18,7 +20,13 @@ function report() {
       wallet,
       complete: true,
       accounts: [
-        { account, status: 'candidate', lamports: 123, excessEligible: true, excessLamports: 12 },
+        {
+          account,
+          status: 'candidate',
+          lamports: 123,
+          excessEligible: true,
+          excessLamports: 12,
+        },
         {
           account: second,
           status: 'active',
@@ -64,7 +72,10 @@ test('separates protocol findings and protects position accounts', () => {
   const r = report();
   r.protocols = {
     modules: {
-      'meteora-damm-v2-positions': { status: 'complete', findings: [{ nftAccount: account }] },
+      'meteora-damm-v2-positions': {
+        status: 'complete',
+        findings: [{ nftAccount: account }],
+      },
     },
   };
   const result = summarize(r);
@@ -81,9 +92,17 @@ test('partial results and warnings remain visible', () => {
 });
 test('rejects malformed addresses, key arrays, and pre-cancelled scans locally', async (t) => {
   const f = mock(t, () => null);
-  for (const key of ['wallet', '1'.repeat(33), 'z'.repeat(44), '0'.repeat(32), Array(64).fill(0)])
+  for (const key of [
+    'wallet',
+    '1'.repeat(33),
+    'z'.repeat(44),
+    '0'.repeat(32),
+    Array(64).fill(0),
+  ])
     await assert.rejects(scan(key), { code: 'INVALID_ADDRESS' });
-  await assert.rejects(scan(wallet, { signal: AbortSignal.abort() }), { name: 'AbortError' });
+  await assert.rejects(scan(wallet, { signal: AbortSignal.abort() }), {
+    name: 'AbortError',
+  });
   assert.equal(f.mock.callCount(), 0);
 });
 test('reused scan, release and opt-in private link', async (t) => {
@@ -125,12 +144,16 @@ test('HTTP errors do not leak response bodies or retry', async (t) => {
 });
 test('stops polling and releases on timeout', async (t) => {
   const f = mock(t, () => ({ ...report(), quickStatus: 'running' }));
-  await assert.rejects(scan(wallet, { timeoutMs: 50 }), { name: 'TimeoutError' });
+  await assert.rejects(scan(wallet, { timeoutMs: 50 }), {
+    name: 'TimeoutError',
+  });
   assert.equal(f.mock.callCount(), 2);
   assert(f.mock.calls[1].arguments[0].endsWith('/release'));
 });
 test('rejects expired handoffs', async (t) => {
-  mock(t, (url) => (url.endsWith('/wallet-handoff') ? { token: id, expiresAt: 1 } : report()));
+  mock(t, (url) =>
+    url.endsWith('/wallet-handoff') ? { token: id, expiresAt: 1 } : report(),
+  );
   const result = await scan(wallet);
   await assert.rejects(result.createReviewLink(), { code: 'INVALID_HANDOFF' });
 });
@@ -144,10 +167,18 @@ function full() {
   return {
     ...report(),
     deepStatus: 'complete',
-    history: { status: 'complete', nonces: [], findings: [{ type: 'example' }], errors: [] },
+    history: {
+      status: 'complete',
+      nonces: [],
+      findings: [{ type: 'example' }],
+      errors: [],
+    },
     protocols: {
       status: 'complete',
-      modules: { sample: { status: 'complete', findings: [{ lamports: 500 }] }, ...emptyModules() },
+      modules: {
+        sample: { status: 'complete', findings: [{ lamports: 500 }] },
+        ...emptyModules(),
+      },
     },
   };
 }
@@ -161,7 +192,11 @@ test('full scan requests deep coverage and keeps separate estimates', async (t) 
   assert.equal(result.history.findings.length, 1);
   assert.equal(result.modules[0].findings[0].lamports, 500);
   assert.equal(result.grossLamports, 133n);
-  assert(!JSON.stringify(result, (_, v) => (typeof v === 'bigint' ? Number(v) : v)).includes(id));
+  assert(
+    !JSON.stringify(result, (_, v) =>
+      typeof v === 'bigint' ? Number(v) : v,
+    ).includes(id),
+  );
 });
 test('partial or paused full coverage is explicit even when quick scan succeeds', async (t) => {
   let r = full();
@@ -182,7 +217,10 @@ test('full scan retrieves unpaged nonces and checks identity again', async (t) =
       assert(!init.headers['x-solsaver-report']);
       return r;
     }
-    return { ...full(), history: { ...full().history, noncePage: { count: 101 } } };
+    return {
+      ...full(),
+      history: { ...full().history, noncePage: { count: 101 } },
+    };
   });
   r.history.nonces = Array.from({ length: 101 }, (_, i) => ({ index: i }));
   assert.equal((await scanFull(wallet)).history.nonces.length, 101);
@@ -233,7 +271,53 @@ test('rejects full scan failure, timeout and wrong identity', async (t) => {
   r.deepStatus = 'failed';
   await assert.rejects(scanFull(wallet), { code: 'DEEP_SCAN_FAILED' });
   r.deepStatus = 'running';
-  await assert.rejects(scanFull(wallet, { timeoutMs: 50 }), { name: 'TimeoutError' });
+  await assert.rejects(scanFull(wallet, { timeoutMs: 50 }), {
+    name: 'TimeoutError',
+  });
   r.wallet = second;
   await assert.rejects(scanFull(wallet), { code: 'WALLET_MISMATCH' });
+});
+test('review attribution is opt-in, uses only first-party POST and never enters the link', async (t) => {
+  const key = 'ss_' + 'f'.repeat(64),
+    calls = [];
+  mock(t, (url, init) => {
+    if (url.endsWith('/wallet-handoff')) {
+      calls.push(init.headers.authorization);
+      assert.equal(init.redirect, 'error');
+      assert(!init.body.includes(key));
+      return { token: id, expiresAt: Date.now() + 10000 };
+    }
+    return report();
+  });
+  const r = await scan(wallet, { integrationKey: key });
+  await r.createReviewLink();
+  const link = await r.createReviewLink({ attribute: true });
+  assert.deepEqual(calls, [undefined, 'Bearer ' + key]);
+  assert(!link.url.includes(key));
+  const anon = await scan(wallet);
+  await assert.rejects(anon.createReviewLink({ attribute: true }), {
+    code: 'INTEGRATION_REQUIRED',
+  });
+});
+test('monitor respects active wallets, fee assumptions and never submits anything', async (t) => {
+  const { monitor } = await import('solsaver-sdk');
+  mock(t, (url) => {
+    assert(!url.includes('plans') && !url.includes('/bulk'));
+    return {
+      ...report(),
+      quick: { ...report().quick, scannedAt: new Date().toISOString() },
+    };
+  });
+  const policy = { minEstimatedNetLamports: 100n, networkReserveLamports: 10n };
+  for (const [options, expected] of [
+    [{}, 'review'],
+    [{ recentActivity: [wallet] }, 'active'],
+    [{ networkReserveLamports: 200n }, 'below-minimum'],
+  ]) {
+    const [r] = await Array.fromAsync(
+      monitor([wallet], { ...policy, ...options }),
+    );
+    assert.equal(r.decision, expected);
+    if (expected === 'review') assert.equal(r.estimatedQuickNetLamports, 110n);
+  }
 });
