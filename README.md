@@ -9,7 +9,7 @@ Scan Solana wallets for recoverable account rent, inspect history and 40 scan mo
 Use Node.js 22+ and ES modules. Scanning has no runtime dependencies.
 
 ```sh
-npm install solsaver-sdk@0.9.0
+npm install solsaver-sdk@latest
 ```
 
 Save as `scan.mjs` and run `node scan.mjs PUBLIC_ADDRESS`.
@@ -64,7 +64,9 @@ Start without previousFull, then persist each returned checkpoint privately per 
 
 For local execution, update the CLI pin in the installation instructions below together with the SDK. The CLI now rejects ambiguous flags and fee limits requiring rounding. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
 
-## Auto Recovery (0.9.0)
+## Auto Recovery
+
+Version 0.9.1 validates the RPC URL before reserving the daily budget. When resuming a job, it rejects duplicate signatures and invalid account counts before accepting settlement.
 
 Use `autoRecover()` from a scheduled server-side worker for operator-owned trading wallets. It chooses Quick or Full Scan, requests a bulk quote, checks a local policy, verifies each batch against an independent RPC and reconciles finalized receipts. The signer remains on the operator's machine. This path supports closing empty SPL Token / Token-2022 accounts and reclaiming eligible excess rent. Other protocol findings require their existing review flow.
 
