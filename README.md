@@ -9,8 +9,46 @@ Scan public Solana addresses from Node.js and TypeScript. Use quick scans for to
 [Developer quickstart](https://solsaver.site/developer) · [View on npm](https://www.npmjs.com/package/solsaver-sdk)
 
 ```sh
-npm install solsaver-sdk@0.5.0
+npm install solsaver-sdk@0.6.0
 ```
+
+## Authorized automation
+
+For scheduled full scans, request access from [SOLSAVER support](mailto:support@solsaver.site?subject=SDK%20integration). Include expected daily volume and your use case. Keep the issued key in a server secret manager. Never embed it in a browser or send it to a model.
+
+```js
+import { scanFull, scanMetrics } from 'solsaver-sdk'
+
+const integrationKey = process.env.SOLSAVER_INTEGRATION_KEY
+if (!integrationKey) throw Error('Missing integration key')
+const report = await scanFull(process.argv[2], { integrationKey })
+console.log(scanMetrics(report))
+if (!report.complete) process.exitCode = 2
+```
+
+Pass integrationKey to scan, scanFull, scanMany or scanChanges. Each authorized scan request counts toward the shared UTC daily allowance, including reused results and attempts that fail after admission. Ordinary rate limits, budgets and bulk eligibility remain in force. Stop on INTEGRATION_DENIED, INTEGRATION_LIMIT or INTEGRATION_UNAVAILABLE. Do not retry anonymously. The key grants no signing rights.
+
+The [agent example](examples/agent.mjs) runs once per invocation, uses private local checkpoints and emits JSON Lines with zero-based wallet indices for first observations, threshold alerts and changed counts. Use one worker per private directory. Failed or stale observations keep the last complete checkpoint. Monitor stderr and exit status.
+
+## Operator policy and restart checks
+
+Bulk quotes expose estimatedServiceLamports, networkReserveLamports and estimatedNetLamports. These describe the reserved-cost scenario. Actual settlement and failed-attempt costs can differ. Save the secret ticket in a vault before any execution.
+
+```js
+import { checkBulkStatus, createBulkApproval } from 'solsaver-sdk'
+
+export async function prepareOperator(job, independentPolicy, vault) {
+  const approve = createBulkApproval(independentPolicy)
+  await vault.save(job.exportStatusTicket())
+  return approve
+}
+
+export async function afterRestart(vault) {
+  return checkBulkStatus(await vault.load())
+}
+```
+
+For an operator-owned wallet, supply wallet, independently verified serviceWallet, allowed (exact array of account and kind pairs), maxFeeBps, minEstimatedNetLamports (bigint), maxNetworkReserveLamports (bigint) and expiresAt (Unix milliseconds). Never build allowed from the incoming job. Pass the returned single-use callback as approve to job.execute only after explicitly authorizing local execution. Expiry is checked at approval. The reserve is an estimate, not a total spend cap. The callback does not trigger signing by itself. Status checks only read existing jobs. Never resubmit automatically after interruption. Tickets contain a sensitive claim code and expire with the job.
 
 ## Monitor changes and resume interrupted runs
 

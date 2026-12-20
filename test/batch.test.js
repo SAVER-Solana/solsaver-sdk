@@ -238,3 +238,16 @@ test('rejects corrupted checkpoints, wrong mode and duplicate baselines before s
     await assert.rejects(collect(scanChanges([a], { previous })));
   assert.equal(sent.length, 1);
 });
+test('authorized full scans stop on key denial and never retry anonymously', async (t) => {
+  const key = 'ss_' + 'a'.repeat(64);
+  const f = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    assert.equal(init.headers.authorization, 'Bearer ' + key);
+    assert(JSON.parse(init.body).deep);
+    return Response.json({ code: 'INTEGRATION_DENIED' }, { status: 403 });
+  });
+  await assert.rejects(scanFull(a, { integrationKey: 'bad' }), { code: 'INVALID_INTEGRATION_KEY' });
+  const it = scanChanges([a, b], { mode: 'full', integrationKey: key });
+  assert.equal((await it.next()).value.error.code, 'INTEGRATION_DENIED');
+  await assert.rejects(it.next(), { code: 'BATCH_STOPPED' });
+  assert.equal(f.mock.callCount(), 1);
+});

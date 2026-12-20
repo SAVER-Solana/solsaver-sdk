@@ -102,7 +102,16 @@ export function summarize(report) {
   };
 }
 
-async function request(path, body, signal, paged = true, base = '/api/scans') {
+async function request(path, body, signal, paged = true, base = '/api/scans', integrationKey) {
+  if (integrationKey !== undefined)
+    check(
+      typeof integrationKey === 'string' &&
+        /^ss_[a-f0-9]{64}$/.test(integrationKey) &&
+        base === '/api/scans' &&
+        body &&
+        (path === '' || /^\/[a-f0-9]{48}\/bulk$/.test(path)),
+      'INVALID_INTEGRATION_KEY',
+    );
   signal.throwIfAborted();
   try {
     const response = await fetch(site + base + path, {
@@ -111,6 +120,7 @@ async function request(path, body, signal, paged = true, base = '/api/scans') {
       signal,
       headers: {
         'content-type': 'application/json',
+        ...(integrationKey ? { authorization: 'Bearer ' + integrationKey } : {}),
         ...(paged ? { 'x-solsaver-report': 'paged-nonces' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -129,6 +139,9 @@ async function request(path, body, signal, paged = true, base = '/api/scans') {
       signal.throwIfAborted();
       if (
         [
+          'INTEGRATION_DENIED',
+          'INTEGRATION_LIMIT',
+          'INTEGRATION_UNAVAILABLE',
           'TURNSTILE_REQUIRED',
           'TURNSTILE_FAILED',
           'TURNSTILE_UNAVAILABLE',
@@ -170,11 +183,19 @@ function deadline({ signal, timeoutMs = 60000 }, max = 300000) {
 export async function scan(wallet, options = {}) {
   address(wallet);
   const signal = deadline(options);
-  const clientId = randomUUID();
+  const clientId = randomUUID(),
+    integrationKey = options.integrationKey;
   let id,
     heartbeatAt = Date.now() + 10000;
   try {
-    let report = await request('', { wallet, deep: false, clientId }, signal);
+    let report = await request(
+      '',
+      { wallet, deep: false, clientId },
+      signal,
+      true,
+      '/api/scans',
+      integrationKey,
+    );
     const reused = report?.reused === true;
     for (;;) {
       check(isId(report?.id) && (!id || report.id === id));
@@ -185,7 +206,7 @@ export async function scan(wallet, options = {}) {
         return {
           ...summary,
           createReviewLink: reviewLink(id),
-          ...bulkActions(report, summary.complete),
+          ...bulkActions(report, summary.complete, integrationKey),
         };
       }
       if (['failed', 'interrupted'].includes(report.quickStatus))
@@ -231,7 +252,7 @@ function validate(report, wallet, id) {
   check(report.wallet === wallet, 'WALLET_MISMATCH');
 }
 
-function fullResult(report, reused) {
+function fullResult(report, reused, integrationKey) {
   check(report.quick && report.history && report.protocols);
   const quick = summarize({ ...report, reused });
   const { history, protocols, deepStatus } = report;
@@ -277,7 +298,7 @@ function fullResult(report, reused) {
     },
     modules,
     createReviewLink: reviewLink(report.id),
-    ...bulkActions(report, complete),
+    ...bulkActions(report, complete, integrationKey),
   };
 }
 
@@ -297,18 +318,33 @@ export async function scanFull(wallet, options = {}) {
     { signal: options.signal, timeoutMs: options.timeoutMs ?? 480000 },
     900000,
   );
-  const clientId = randomUUID();
+  const clientId = randomUUID(),
+    integrationKey = options.integrationKey;
   let id,
     report,
     waiting = false,
     prompted = false;
   try {
     try {
-      report = await request('', { wallet, deep: true, clientId, turnstileToken }, signal);
+      report = await request(
+        '',
+        { wallet, deep: true, clientId, turnstileToken },
+        signal,
+        true,
+        '/api/scans',
+        integrationKey,
+      );
     } catch (error) {
       if (error.code !== 'TURNSTILE_REQUIRED' || !onHumanCheck) throw error;
       // The web app can resume this exact scan after its own human check.
-      report = await request('', { wallet, deep: false, clientId }, signal);
+      report = await request(
+        '',
+        { wallet, deep: false, clientId },
+        signal,
+        true,
+        '/api/scans',
+        integrationKey,
+      );
       waiting = true;
     }
     const reused = report?.reused === true;
@@ -377,7 +413,7 @@ export async function scanFull(wallet, options = {}) {
             check(!report.history?.noncePage);
             if (report.deepStatus !== deepStatus) continue;
           }
-          return fullResult(report, reused);
+          return fullResult(report, reused, integrationKey);
         }
         check(active.includes(deepStatus) || active.includes(quickStatus));
       }
@@ -407,7 +443,7 @@ export async function scanFull(wallet, options = {}) {
 }
 
 // Snapshot the permitted account actions before returning mutable results to callers.
-function bulkActions(report, complete) {
+function bulkActions(report, complete, integrationKey) {
   const { id, wallet } = report;
   const requester = randomUUID();
   const scope = new Map();
@@ -485,7 +521,7 @@ function bulkActions(report, complete) {
             (await request(path, undefined, timeout))?.available === true,
             'BULK_NOT_AVAILABLE',
           );
-        const job = await request(path, { requester }, timeout);
+        const job = await request(path, { requester }, timeout, true, '/api/scans', integrationKey);
         check(
           isId(job?.token) && isId(job.id) && job.wallet === wallet && job.transactionVersion === 1,
           'INVALID_JOB',
@@ -514,6 +550,7 @@ function bulkActions(report, complete) {
           serviceFeeBps: bps,
           networkReserveLamports: reserve,
           estimatedNetLamports: estimatedNet,
+          estimatedServiceLamports: gross - reserve - estimatedNet,
           expiresAt: job.expiresAt,
           serviceWallet: job.serviceWallet,
         });
@@ -524,6 +561,16 @@ function bulkActions(report, complete) {
             [...scope].map(([account, kind]) => Object.freeze({ account, kind })),
           ),
           exportClaimCode: () => job.token,
+          exportStatusTicket: () =>
+            Object.freeze({
+              version: 1,
+              token: job.token,
+              id: job.id,
+              wallet,
+              serviceWallet: job.serviceWallet,
+              serviceFeeBps: bps,
+              accounts: scope.size,
+            }),
           async status(options = {}) {
             const data = await request(
               '/' + job.token,
@@ -631,7 +678,7 @@ export async function* scanMany(wallets, options = {}) {
     stopped = false;
   async function runOne(wallet) {
     try {
-      const shared = { signal: combined, timeoutMs };
+      const shared = { signal: combined, timeoutMs, integrationKey: options.integrationKey };
       const result =
         mode === 'full'
           ? await scanFull(wallet, {
@@ -653,6 +700,9 @@ export async function* scanMany(wallets, options = {}) {
           'SCAN_BUDGET',
           'SCAN_BUDGET_DEEP',
           'SCAN_REQUEST_LIMIT',
+          'INTEGRATION_DENIED',
+          'INTEGRATION_LIMIT',
+          'INTEGRATION_UNAVAILABLE',
           'TURNSTILE_REQUIRED',
           'TURNSTILE_UNAVAILABLE',
           'TURNSTILE_FAILED',
@@ -840,4 +890,83 @@ export async function* scanChanges(wallets, options = {}) {
       alert: delta >= minIncreaseLamports,
     };
   }
+}
+
+// A status ticket is a secret. Reconciliation never replays a signed batch.
+export async function checkBulkStatus(ticket, options = {}) {
+  const { version, token, id, wallet, serviceWallet, serviceFeeBps, accounts } = ticket ?? {};
+  check(
+    version === 1 &&
+      isId(token) &&
+      isId(id) &&
+      Number.isSafeInteger(accounts) &&
+      accounts > 0 &&
+      Number.isInteger(serviceFeeBps) &&
+      serviceFeeBps >= 0 &&
+      serviceFeeBps <= 1000,
+    'INVALID_TICKET',
+  );
+  check(address(wallet) !== address(serviceWallet), 'INVALID_RECIPIENT');
+  const data = await request('/' + token, undefined, deadline(options), false, '/api/bulk');
+  check(data?.estimate?.accounts === accounts, 'INVALID_RECEIPT');
+  return receipt(data, { id, wallet, serviceWallet, serviceFeeBps, estimate: { accounts } });
+}
+
+// Approve a single matching execution. Never learn an allowlist from the job.
+export function createBulkApproval(policy) {
+  const {
+    wallet,
+    serviceWallet,
+    allowed,
+    maxFeeBps,
+    minEstimatedNetLamports,
+    maxNetworkReserveLamports,
+    expiresAt,
+  } = policy ?? {};
+  check(address(wallet) !== address(serviceWallet), 'INVALID_RECIPIENT');
+  check(Number.isInteger(maxFeeBps) && maxFeeBps >= 0 && maxFeeBps <= 1000, 'INVALID_FEE_CAP');
+  check(
+    typeof minEstimatedNetLamports === 'bigint' &&
+      minEstimatedNetLamports > 0n &&
+      typeof maxNetworkReserveLamports === 'bigint' &&
+      maxNetworkReserveLamports > 0n,
+    'INVALID_MINIMUM',
+  );
+  check(Number.isSafeInteger(expiresAt) && expiresAt > Date.now(), 'INVALID_EXPIRY');
+  check(Array.isArray(allowed) && allowed.length > 0, 'INVALID_ALLOWLIST');
+  const scope = new Map();
+  for (const row of allowed) {
+    const key = address(row?.account);
+    check(!scope.has(key) && ['token', 'token-excess'].includes(row.kind), 'INVALID_ALLOWLIST');
+    scope.set(key, row.kind);
+  }
+  let consumed = false;
+  return (quote, accounts) => {
+    if (
+      consumed ||
+      Date.now() >= expiresAt ||
+      quote?.wallet !== wallet ||
+      quote.serviceWallet !== serviceWallet ||
+      !Number.isInteger(quote.serviceFeeBps) ||
+      quote.serviceFeeBps < 0 ||
+      quote.serviceFeeBps > maxFeeBps ||
+      !(Date.parse(quote.expiresAt) > Date.now()) ||
+      typeof quote.estimatedNetLamports !== 'bigint' ||
+      quote.estimatedNetLamports < minEstimatedNetLamports ||
+      typeof quote.networkReserveLamports !== 'bigint' ||
+      quote.networkReserveLamports <= 0n ||
+      quote.networkReserveLamports > maxNetworkReserveLamports ||
+      !Array.isArray(accounts) ||
+      accounts.length !== scope.size ||
+      quote.accounts !== scope.size
+    )
+      return false;
+    const remaining = new Map(scope);
+    for (const row of accounts) {
+      if (!remaining.has(row?.account) || remaining.get(row.account) !== row.kind) return false;
+      remaining.delete(row.account);
+    }
+    consumed = true;
+    return true;
+  };
 }

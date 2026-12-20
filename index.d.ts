@@ -31,10 +31,13 @@ export declare class SolsaverError extends Error {
   code: string;
   status?: number;
 }
-export declare function scan(wallet: string, options?: Options): Promise<Scan>;
+export declare function scan(wallet: string, options?: ScanOptions): Promise<Scan>;
 export declare function summarize(report: unknown): Summary;
 
-export interface FullOptions extends Options {
+export interface ScanOptions extends Options {
+  integrationKey?: string;
+}
+export interface FullOptions extends ScanOptions {
   /** Overall deadline in ms. Default 480000, maximum 900000. */
   timeoutMs?: number;
   /** Optional fresh token from the permitted SOLSAVER scan widget. */
@@ -85,6 +88,7 @@ export interface BulkQuote extends BulkInventory {
   readonly serviceFeeBps: number;
   readonly networkReserveLamports: bigint;
   readonly estimatedNetLamports: bigint;
+  readonly estimatedServiceLamports: bigint;
   readonly expiresAt: string;
   readonly serviceWallet: string;
 }
@@ -107,6 +111,7 @@ export interface BulkJob {
   readonly accounts: readonly BulkAccount[];
   /** Secret capability for the official CLI. Never log it. */
   exportClaimCode(): string;
+  exportStatusTicket(): BulkStatusTicket;
   status(options?: Options): Promise<BulkReceipt>;
   /** Live mainnet only. Pass a local Solana Kit signer and an explicit approval policy. */
   execute(options: {
@@ -117,11 +122,11 @@ export interface BulkJob {
   }): Promise<BulkReceipt>;
 }
 
-export interface BatchOptions extends Options {
+export interface BatchOptions extends ScanOptions {
   concurrency?: 1 | 2 | 3 | 4;
   mode?: 'quick';
 }
-export interface FullBatchOptions extends Options {
+export interface FullBatchOptions extends ScanOptions {
   concurrency?: 1 | 2 | 3 | 4;
   mode: 'full';
   onHumanCheck?: (wallet: string, link: { url: string; expiresAt: number }) => void | Promise<void>;
@@ -193,3 +198,28 @@ export declare function scanChanges(
   wallets: readonly string[],
   options?: BatchOptions & ChangeOptions,
 ): AsyncGenerator<ChangeItem>;
+export interface BulkStatusTicket {
+  readonly version: 1;
+  readonly token: string;
+  readonly id: string;
+  readonly wallet: string;
+  readonly serviceWallet: string;
+  readonly serviceFeeBps: number;
+  readonly accounts: number;
+}
+export declare function checkBulkStatus(
+  ticket: BulkStatusTicket,
+  options?: Options,
+): Promise<BulkReceipt>;
+export interface ApprovalPolicy {
+  wallet: string;
+  serviceWallet: string;
+  allowed: readonly BulkAccount[];
+  maxFeeBps: number;
+  minEstimatedNetLamports: bigint;
+  maxNetworkReserveLamports: bigint;
+  expiresAt: number;
+}
+export declare function createBulkApproval(
+  policy: ApprovalPolicy,
+): (quote: BulkQuote, accounts: readonly BulkAccount[]) => boolean;

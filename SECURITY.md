@@ -8,3 +8,5 @@ Bulk execution is optional and uses Solana mainnet. Only run it on a trusted hos
 Install the CLI at the documented commit, lock dependencies, and verify your deployment. The SDK checks five CLI source files before import. Source checks cannot protect a compromised runtime, transitive dependencies or a malicious signer. The CLI checks the signed recipient authorization, network, instructions, fee bounds and simulation before local signing.
 
 The quote is an estimate. Cancellation cannot reverse signed or submitted transactions. Save the private job code securely before execution. If a run stops, check the same job and wallet receipts before deciding whether to continue. Do not automatically retry blocked jobs.
+
+Keep integration keys, exported status tickets and checkpoint files private. A ticket contains the bulk claim code. Only use independently authorized account lists with automated approval.

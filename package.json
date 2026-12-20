@@ -1,6 +1,6 @@
 {
   "name": "solsaver-sdk",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Solana quick and full wallet scans, private wallet review and opt-in bulk token account recovery for Node.js bots with local signing.",
   "type": "module",
   "main": "./index.js",

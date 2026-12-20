@@ -10,7 +10,11 @@ function setup(t) {
     id: 'a'.repeat(48),
     wallet,
     quickStatus: 'complete',
-    quick: { complete: true, wallet, accounts: [{ account, status: 'candidate', lamports: 2039280 }] },
+    quick: {
+      complete: true,
+      wallet,
+      accounts: [{ account, status: 'candidate', lamports: 2039280 }],
+    },
   };
   const job = {
     id: 'c'.repeat(48),
@@ -58,7 +62,9 @@ test('rejects incomplete coverage and impossible or missing policies locally', a
   const { report, creates } = setup(t);
   const result = await scan(wallet);
   await assert.rejects(result.prepareBulk(), { code: 'INVALID_FEE_CAP' });
-  await assert.rejects(result.prepareBulk({ ...policy, maxFeeBps: 1001 }), { code: 'INVALID_FEE_CAP' });
+  await assert.rejects(result.prepareBulk({ ...policy, maxFeeBps: 1001 }), {
+    code: 'INVALID_FEE_CAP',
+  });
   await assert.rejects(result.prepareBulk({ ...policy, minEstimatedNetLamports: 3000000n }), {
     code: 'BELOW_MINIMUM',
   });
@@ -134,4 +140,74 @@ test('reports finalized service and net separately, refuses inconsistent totals'
   assert.equal((await bulk.status()).state, 'blocked');
   job.done.netLamports += 9000;
   await assert.rejects(bulk.status(), { code: 'INVALID_RECEIPT' });
+});
+import { createBulkApproval, checkBulkStatus } from 'solsaver-sdk';
+test('operator policy checks recipient, scope, fee, expiry, minimum and reserve once', async (t) => {
+  setup(t);
+  const job = await (await scan(wallet)).prepareBulk(policy);
+  const allowed = [{ account, kind: 'token' }];
+  const cfg = {
+    ...policy,
+    wallet,
+    serviceWallet,
+    allowed,
+    maxNetworkReserveLamports: 105000n,
+    expiresAt: Date.now() + 30000,
+  };
+  const accept = createBulkApproval(cfg);
+  allowed[0].kind = 'token-excess';
+  for (const patch of [
+    { serviceWallet: wallet },
+    { wallet: serviceWallet },
+    { expiresAt: 'bad' },
+    { estimatedNetLamports: 1n },
+    { serviceFeeBps: 1001 },
+    { networkReserveLamports: 105001n },
+  ])
+    assert.equal(accept({ ...job.quote, ...patch }, job.accounts), false);
+  assert(!accept(job.quote, allowed));
+  assert(!accept(job.quote, []));
+  assert(!accept(job.quote, [{ account: serviceWallet, kind: 'token' }]));
+  assert.equal(
+    job.quote.estimatedServiceLamports +
+      job.quote.estimatedNetLamports +
+      job.quote.networkReserveLamports,
+    job.quote.grossLamports,
+  );
+  assert(accept(job.quote, job.accounts));
+  assert(!accept(job.quote, job.accounts));
+  assert.throws(() => createBulkApproval({ ...cfg, expiresAt: 0 }), { code: 'INVALID_EXPIRY' });
+  assert.throws(() => createBulkApproval({ ...cfg, allowed: [...allowed, ...allowed] }), {
+    code: 'INVALID_ALLOWLIST',
+  });
+});
+test('status ticket survives restart, checks identity, and only performs GET', async (t) => {
+  const { f } = setup(t);
+  const job = await (await scan(wallet)).prepareBulk(policy);
+  const ticket = JSON.parse(JSON.stringify(job.exportStatusTicket()));
+  const n = f.mock.callCount();
+  assert.equal((await checkBulkStatus(ticket)).state, 'pending');
+  await assert.rejects(checkBulkStatus({ ...ticket, id: 'd'.repeat(48) }), {
+    code: 'INVALID_RECEIPT',
+  });
+  await assert.rejects(checkBulkStatus({ ...ticket, accounts: 5 }), { code: 'INVALID_RECEIPT' });
+  await assert.rejects(checkBulkStatus({ ...ticket, token: 'wrong' }), { code: 'INVALID_TICKET' });
+  assert.equal(f.mock.callCount(), n + 3);
+  assert(f.mock.calls.slice(n).every((c) => c.arguments[1].method === 'GET'));
+});
+test('integration credential only on scan start and bulk creation', async (t) => {
+  const { f } = setup(t);
+  const integrationKey = 'ss_' + 'a'.repeat(64);
+  const job = await (await scan(wallet, { integrationKey })).prepareBulk(policy);
+  await job.status();
+  const calls = f.mock.calls.map((c) => c.arguments);
+  const auth = calls.filter(([, init]) => init.headers.authorization);
+  assert.equal(auth.length, 2);
+  assert(auth[0][0].endsWith('/api/scans'));
+  assert(auth[1][0].endsWith('/bulk'));
+  for (const [url, init] of calls) {
+    assert(!url.includes(integrationKey));
+    assert(!init.body?.includes(integrationKey));
+  }
+  assert(!JSON.stringify(job.exportStatusTicket()).includes(integrationKey));
 });
