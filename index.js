@@ -138,9 +138,11 @@ async function request(
     check(
       typeof integrationKey === 'string' &&
         /^ss_[a-f0-9]{64}$/.test(integrationKey) &&
-        base === '/api/scans' &&
-        body &&
-        (path === '' || /^\/[a-f0-9]{48}\/(bulk|wallet-handoff)$/.test(path)),
+        ((base === '/api/scans' &&
+          body &&
+          (path === '' ||
+            /^\/[a-f0-9]{48}\/(bulk|wallet-handoff)$/.test(path))) ||
+          (base === '/api/sdk/usage' && path === '' && body === undefined)),
       'INVALID_INTEGRATION_KEY',
     );
   signal.throwIfAborted();
@@ -1391,3 +1393,29 @@ export const autoRecover = makeAutoRecovery({
   checkBulkStatus,
   createBulkApproval,
 });
+
+// Explicit, read-only quota check. A missing key must never fall back to anonymous traffic.
+export async function getUsage(options = {}) {
+  check(typeof options?.integrationKey === 'string', 'INVALID_INTEGRATION_KEY');
+  const result = await request(
+    '',
+    undefined,
+    deadline(options),
+    false,
+    '/api/sdk/usage',
+    options.integrationKey,
+  );
+  const { day, daily, quick, full, remaining } = result ?? {};
+  check(
+    typeof day === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+      Number.isFinite(Date.parse(day)) &&
+      new Date(day).toISOString().slice(0, 10) === day &&
+      [daily, quick, full, remaining].every(
+        (n) => Number.isSafeInteger(n) && n >= 0,
+      ) &&
+      remaining === Math.max(0, daily - quick - full),
+    'INVALID_USAGE',
+  );
+  return Object.freeze({ day, daily, quick, full, remaining });
+}

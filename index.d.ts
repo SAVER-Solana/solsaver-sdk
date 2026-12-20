@@ -383,3 +383,16 @@ export interface AutoRecoveryOptions {
 export declare function autoRecover(
   options: AutoRecoveryOptions,
 ): Promise<AutoRecoveryResult>;
+
+/** Read server quota without starting a scan. Never pass integration keys to the browser. */
+export declare function getUsage(
+  options: Options & { integrationKey: string },
+): Promise<
+  Readonly<{
+    day: string;
+    daily: number;
+    quick: number;
+    full: number;
+    remaining: number;
+  }>
+>;

@@ -60,9 +60,9 @@ Start without previousFull, then persist each returned checkpoint privately per 
 - After prepareBulk, job.estimate shows the modeled service fee, network reserve and net in decimal lamports for eligible bulk actions only. Actual proceeds require a finalized receipt. No all-protocol net amount is inferred.
 - Full scanChanges checkpoints now hash finding content. Watch findingsChanged for same-count changes, including the new findings-changed event. This is a review signal, not proof of profit. alert retains its quick-only threshold. Old checkpoints establish a fingerprint on the first new complete pass.
 
-## Upgrade to 0.8.1
+## Upgrade to 0.10.0
 
-For local execution, update the CLI pin in the installation instructions below together with the SDK. The CLI now rejects ambiguous flags and fee limits requiring rounding. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
+For local execution, update the CLI pin in the installation instructions below together with the SDK. This release pins CLI 1.1.1. If you still use SDK 0.9.1, retain its matching CLI revision until you upgrade both packages. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
 
 ## Auto Recovery
 
@@ -111,6 +111,19 @@ This estimate covers quick inventory only. A review signal never authorizes sign
 [Partner pilot](https://solsaver.site/partners) · [Button builder](https://solsaver.site/embed) · [Operator tools](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/tools)
 
 For a consenting owner, call `report.createReviewLink({ attribute: true })` after a keyed scan. This sends the integration key to the first-party handoff endpoint and associates the private handoff with that integration. The key stays out of URLs. On consumption, the browser uses a one-hour first-party attribution cookie. Default links omit the key. Deliver links privately. Pilot attribution does not create any right to payment. Trial keys support quick scans only. Read `GET /api/sdk/usage` on solsaver.site using Bearer authorization before scheduling.
+
+## Check available requests
+
+On SDK 0.10.0+, check the remaining UTC allowance before scheduling work. This read does not reserve a scan. Concurrent workers can consume the remaining slots, so handle rate limits even after a successful check.
+
+```js
+import { getUsage } from 'solsaver-sdk'
+
+const integrationKey = process.env.SOLSAVER_INTEGRATION_KEY
+if (!integrationKey) throw Error('Missing integration key')
+const { day, daily, quick, full, remaining } = await getUsage({ integrationKey })
+console.table({ day, daily, quick, full, remaining })
+```
 
 ## Authorized automation
 
@@ -246,7 +259,7 @@ For `BELOW_BULK_THRESHOLD` or `BULK_NOT_AVAILABLE`, offer private web review. On
 **This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. Install the exact optional CLI source alongside the SDK and commit your lockfile.
 
 ```sh
-npm install github:SAVER-Solana/solsaver-cli#db68c3735f9e2e3670727e395e768568494295cf
+npm install github:SAVER-Solana/solsaver-cli#a51361f3e0f7c3840022d8ce72e3654ad7ecad70
 ```
 
 Provide a Solana Kit compatible signer you control. The approval callback must return exactly `true`. Use an independent account-to-action map created by the operator. This example also requires a separate approval function from your application.
