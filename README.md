@@ -156,6 +156,29 @@ const { day, daily, quick, full, remaining } = await getUsage({ integrationKey }
 console.table({ day, daily, quick, full, remaining })
 ```
 
+## Revenue and webhooks
+
+On SDK 0.13.0+, `getUsage()` also returns `revenue` from servers that report it: the claims started with your key today and over the last 30 days. `netLamports` is what your users received and `serviceLamports` is SOLSAVER's share, both as `bigint`.
+
+```js
+import { getUsage } from 'solsaver-sdk'
+
+const { revenue } = await getUsage({ integrationKey: process.env.SOLSAVER_INTEGRATION_KEY })
+console.log(revenue?.last30Days.accounts, 'accounts recovered for your users')
+```
+
+Instead of polling, register one public HTTPS URL. The secret is returned only once: store it with your other secrets.
+
+```js
+import { setWebhook } from 'solsaver-sdk'
+
+const { secret } = await setWebhook('https://bot.example.com/solsaver', {
+  integrationKey: process.env.SOLSAVER_INTEGRATION_KEY
+})
+```
+
+SOLSAVER then posts `bulk.progress` and `bulk.completed` events for claims started with your key. Always verify the raw body with `verifyWebhook(rawBody, req.headers['x-solsaver-signature'], secret)` before acting on it. It checks the HMAC-SHA256 signature and rejects deliveries older than five minutes. Deliveries can repeat, so handle each event `id` once. Failed deliveries are retried for up to a day. See [webhook.mjs](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/examples/webhook.mjs). Use `getWebhook()` and `removeWebhook()` to check or stop them.
+
 ## Authorized automation
 
 For scheduled full scans, request access from [SOLSAVER support](mailto:support@solsaver.site?subject=SDK%20integration). Include expected daily volume and your use case. Keep the issued key in a server secret manager. Never embed it in a browser or send it to a model.

@@ -1,5 +1,5 @@
 import { bulkKind } from './eligibility.js';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { expectedModules } from './modules.js';
 export { expectedModules };
 import { recoveryRoutes, scanHandles } from './routes.js';
@@ -134,6 +134,7 @@ async function request(
   paged = true,
   base = '/api/scans',
   integrationKey,
+  method = body ? 'POST' : 'GET',
 ) {
   if (integrationKey !== undefined)
     check(
@@ -143,13 +144,16 @@ async function request(
           body &&
           (path === '' ||
             /^\/[a-f0-9]{48}\/(bulk|wallet-handoff)$/.test(path))) ||
-          (base === '/api/sdk/usage' && path === '' && body === undefined)),
+          (base === '/api/sdk/usage' && path === '' && body === undefined) ||
+          (base === '/api/sdk/webhook' &&
+            path === '' &&
+            ['GET', 'PUT', 'DELETE'].includes(method))),
       'INVALID_INTEGRATION_KEY',
     );
   signal.throwIfAborted();
   try {
     const response = await fetch(site + base + path, {
-      method: body ? 'POST' : 'GET',
+      method,
       redirect: 'error',
       signal,
       headers: {
@@ -191,6 +195,7 @@ async function request(
           'BULK_NOT_AVAILABLE',
           'BULK_PAUSED',
           'BULK_LIMIT',
+          'WEBHOOK_URL_INVALID',
         ].includes(detail?.code)
       )
         throw new SolsaverError(detail.code, response.status, retryAfterMs);
@@ -200,6 +205,7 @@ async function request(
         retryAfterMs,
       );
     }
+    if (response.status === 204) return null;
     try {
       return await response.json();
     } catch {
@@ -1423,5 +1429,133 @@ export async function getUsage(options = {}) {
       remaining === Math.max(0, daily - quick - full),
     'INVALID_USAGE',
   );
-  return Object.freeze({ day, daily, quick, full, remaining });
+  // Claims started with this key (servers before SDK 0.13 do not report it).
+  const lamports = (value) =>
+    typeof value === 'string' && /^\d{1,20}$/.test(value);
+  const totals = (value) => {
+    const { jobs, accounts, serviceLamports, netLamports } = value ?? {};
+    check(
+      [jobs, accounts].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+        lamports(serviceLamports) &&
+        lamports(netLamports),
+      'INVALID_USAGE',
+    );
+    return Object.freeze({
+      jobs,
+      accounts,
+      serviceLamports: BigInt(serviceLamports),
+      netLamports: BigInt(netLamports),
+    });
+  };
+  const revenue =
+    result?.revenue === undefined
+      ? undefined
+      : Object.freeze({
+          today: totals(result.revenue.today),
+          last30Days: totals(result.revenue.last30Days),
+        });
+  return Object.freeze({
+    day,
+    daily,
+    quick,
+    full,
+    remaining,
+    ...(revenue ? { revenue } : {}),
+  });
+}
+
+function webhookRequest(options, method, body) {
+  check(typeof options?.integrationKey === 'string', 'INVALID_INTEGRATION_KEY');
+  return request(
+    '',
+    body,
+    deadline(options),
+    false,
+    '/api/sdk/webhook',
+    options.integrationKey,
+    method,
+  );
+}
+
+// The webhook registered for this key, or null. Server side only.
+export async function getWebhook(options = {}) {
+  const result = await webhookRequest(options, 'GET');
+  const hook = result?.webhook;
+  if (hook === null) return null;
+  check(
+    typeof hook?.url === 'string' &&
+      hook.url.startsWith('https://') &&
+      Number.isFinite(Date.parse(hook.createdAt)),
+    'INVALID_RESPONSE',
+  );
+  return Object.freeze({ url: hook.url, createdAt: hook.createdAt });
+}
+
+// Registers or replaces the key's webhook. Store the returned secret: it is shown only once.
+export async function setWebhook(url, options = {}) {
+  check(
+    typeof url === 'string' && url.startsWith('https://') && url.length <= 300,
+    'WEBHOOK_URL_INVALID',
+  );
+  const result = await webhookRequest(options, 'PUT', { url });
+  check(
+    typeof result?.url === 'string' &&
+      typeof result.secret === 'string' &&
+      /^whsec_[0-9a-f]{64}$/.test(result.secret),
+    'INVALID_RESPONSE',
+  );
+  return Object.freeze({ url: result.url, secret: result.secret });
+}
+
+export async function removeWebhook(options = {}) {
+  await webhookRequest(options, 'DELETE');
+}
+
+const WEBHOOK_TYPES = new Set(['bulk.progress', 'bulk.completed']);
+/**
+ * Checks a delivery before you act on it: the HMAC-SHA256 signature over "<t>.<raw body>" with
+ * your secret, and a timestamp within toleranceSeconds (default 300) of now. Pass the raw request
+ * body exactly as received, not re-serialized JSON. Returns the parsed event.
+ */
+export function verifyWebhook(rawBody, signatureHeader, secret, options = {}) {
+  const invalid = () => new SolsaverError('INVALID_WEBHOOK_SIGNATURE');
+  const { toleranceSeconds = 300, now = Date.now() } = options;
+  const body = Buffer.isBuffer(rawBody)
+    ? rawBody.toString('utf8')
+    : rawBody instanceof Uint8Array
+      ? Buffer.from(rawBody).toString('utf8')
+      : rawBody;
+  if (
+    typeof body !== 'string' ||
+    typeof secret !== 'string' ||
+    !/^whsec_[0-9a-f]{64}$/.test(secret) ||
+    typeof signatureHeader !== 'string'
+  )
+    throw invalid();
+  const match = /^t=(\d{1,12}),v1=([0-9a-f]{64})$/.exec(signatureHeader.trim());
+  if (!match) throw invalid();
+  const seconds = Number(match[1]);
+  if (
+    !Number.isSafeInteger(toleranceSeconds) ||
+    toleranceSeconds < 0 ||
+    Math.abs(now / 1000 - seconds) > toleranceSeconds
+  )
+    throw invalid();
+  const expected = createHmac('sha256', secret)
+    .update(match[1] + '.' + body)
+    .digest();
+  if (!timingSafeEqual(expected, Buffer.from(match[2], 'hex'))) throw invalid();
+  let event;
+  try {
+    event = JSON.parse(body);
+  } catch {
+    throw invalid();
+  }
+  check(
+    typeof event?.id === 'string' &&
+      WEBHOOK_TYPES.has(event.type) &&
+      isId(event.data?.jobId),
+    'INVALID_WEBHOOK_EVENT',
+  );
+  return event;
 }

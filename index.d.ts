@@ -419,5 +419,53 @@ export declare function getUsage(
     quick: number;
     full: number;
     remaining: number;
+    /** Claims started with this key, finalized batches only. Absent on older servers. */
+    revenue?: Readonly<{
+      today: RevenueTotals;
+      last30Days: RevenueTotals;
+    }>;
   }>
 >;
+
+export type RevenueTotals = Readonly<{
+  jobs: number;
+  accounts: number;
+  /** SOLSAVER's share. */
+  serviceLamports: bigint;
+  /** SOL your users received. */
+  netLamports: bigint;
+}>;
+
+export type WebhookEvent = {
+  id: string;
+  type: 'bulk.progress' | 'bulk.completed';
+  createdAt: string;
+  data: {
+    jobId: string;
+    wallet: string | null;
+    accounts: number;
+    serviceLamports: string;
+    netLamports: string;
+    complete: boolean;
+  };
+};
+
+/** The webhook registered for this key, or null. Server side only. */
+export declare function getWebhook(
+  options: Options & { integrationKey: string },
+): Promise<Readonly<{ url: string; createdAt: string }> | null>;
+/** Registers or replaces the key's webhook (public https URL). The secret is shown only once. */
+export declare function setWebhook(
+  url: string,
+  options: Options & { integrationKey: string },
+): Promise<Readonly<{ url: string; secret: string }>>;
+export declare function removeWebhook(
+  options: Options & { integrationKey: string },
+): Promise<void>;
+/** Verifies the x-solsaver-signature header over the raw body and returns the event. */
+export declare function verifyWebhook(
+  rawBody: string | Uint8Array,
+  signatureHeader: string | undefined,
+  secret: string,
+  options?: { toleranceSeconds?: number; now?: number },
+): WebhookEvent;
