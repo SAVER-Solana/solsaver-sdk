@@ -1,0 +1,46 @@
+name: Publish
+# Publishes solsaver-sdk to npm with trusted publishing (OIDC): no npm token is stored anywhere.
+# One-time setup on npmjs.com → solsaver-sdk → Settings → Trusted Publisher:
+#   GitHub Actions, organization SAVER-Solana, repository solsaver-sdk, workflow publish.yml.
+# Release: set "version" in package.json, push, then push the tag v<version>.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@^11.5.1
+      - name: Tag must match package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+      - run: npm test
+      - run: npm install --prefix "$RUNNER_TEMP/check" --ignore-scripts --no-audit --no-fund typescript@5.9.3
+      - run: node test/verify-package.mjs "$RUNNER_TEMP/check/node_modules/.bin/tsc"
+      - run: node --test tools/*.test.mjs
+      - name: Publish unless this version is already on npm
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if npm view "solsaver-sdk@$version" version >/dev/null 2>&1; then
+            echo "solsaver-sdk@$version is already published."
+          else
+            npm publish --provenance --access public
+          fi
