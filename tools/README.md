@@ -1,6 +1,6 @@
 # SOLSAVER operator tools
 
-Clone this repository at the reviewed revision. Use Node.js 22 or later. The tools import the SDK from this checkout. They are separate from the npm tarball. No tool here requests signing material or submits a transaction. Each scan shares a public address with solsaver.site. Never provide a seed phrase, keypair or wallet secret.
+Clone this repository at the reviewed revision. Use Node.js 22 or later. The tools import the SDK from this checkout. They are separate from the npm tarball. The [Auto Recovery Quickstart](QUICKSTART.md) can submit transactions only through an explicitly enabled bot integration. Its command line is read-only. Each scan shares a public address with solsaver.site. Never provide a seed phrase, keypair or wallet secret.
 
 ## Autopilot in review mode
 

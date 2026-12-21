@@ -2,6 +2,8 @@
 
 Scan Solana wallets for recoverable account rent, inspect history and 40 scan modules, and monitor changes from a trading bot, agent or dashboard. A public address is enough to start. Signing is separate and optional.
 
+[**Auto Recovery Quickstart for trading bots**](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/tools/QUICKSTART.md) · Try a full preview offline, then integrate an idle wallet with your strategy.
+
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
 ## First scan
