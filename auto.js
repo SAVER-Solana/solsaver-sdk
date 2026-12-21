@@ -105,6 +105,8 @@ export function makeAutoRecovery({
       integrationKey,
       signal,
       fullBudgetAvailable = true,
+      requireFullScan = false,
+      onCoverage,
     } = options ?? {};
     requireValue(
       p &&
@@ -124,6 +126,8 @@ export function makeAutoRecovery({
         p.maxNetworkLamportsPerRun <= p.maxNetworkLamportsPerDay &&
         typeof p.execute === 'boolean' &&
         typeof fullBudgetAvailable === 'boolean' &&
+        typeof requireFullScan === 'boolean' &&
+        (onCoverage === undefined || typeof onCoverage === 'function') &&
         typeof withIdleWallet === 'function' &&
         typeof stateDir === 'string' &&
         stateDir.length > 0 &&
@@ -216,15 +220,32 @@ export function makeAutoRecovery({
           date() === today &&
           signer.address === policy.wallet;
         if (!current()) return { state: 'policy-expired' };
+        if (requireFullScan && !fullBudgetAvailable)
+          return { state: 'scan-unavailable' };
         const smart = await scanSmart(policy.wallet, {
           integrationKey,
-          previousFull: state.previousFull,
+          previousFull: requireFullScan ? undefined : state.previousFull,
           fullBudgetAvailable,
           signal,
         });
         const report = smart.result;
         if (
+          requireFullScan &&
+          (smart.mode !== 'full' || !report.routes?.complete)
+        )
+          return { state: 'scan-unavailable' };
+        if (
+          smart.mode === 'full' &&
+          report.wallet === policy.wallet &&
+          onCoverage
+        ) {
+          await onCoverage(report.routes);
+          if (!current()) return { state: 'policy-expired' };
+        }
+        if (
           !report.complete ||
+          (smart.mode === 'full' &&
+            report.routes?.modules.some((m) => m.route === 'unsupported')) ||
           report.wallet !== policy.wallet ||
           report.reused ||
           !Number.isFinite(Date.parse(report.scannedAt)) ||

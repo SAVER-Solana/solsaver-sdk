@@ -68,7 +68,28 @@ export interface FullOptions extends ScanOptions {
   }) => void;
 }
 export type Finding = Record<string, unknown>;
+export interface RecoveryRoutes {
+  readonly complete: boolean;
+  /** Candidates only. The server still enforces access, thresholds and fees. */
+  readonly hasBulkCandidates: boolean;
+  readonly ownerReview: boolean;
+  readonly historyRows: number;
+  readonly nonceRows: number;
+  readonly modules: readonly Readonly<{
+    name: string;
+    status: 'missing' | 'incomplete' | 'complete';
+    findings: number;
+    route:
+      | 'hold'
+      | 'unsupported'
+      | 'check-bulk-inventory'
+      | 'empty'
+      | 'inventory'
+      | 'owner-review';
+  }>[];
+}
 export interface FullScan extends Scan {
+  readonly routes: RecoveryRoutes;
   coverage: {
     supported: boolean;
     expected: number;
@@ -367,6 +388,10 @@ export type AutoRecoveryResult =
   | { state: 'preview'; estimate: BulkJob['estimate'] }
   | { state: 'held' | 'settled'; receipt: BulkReceipt };
 export interface AutoRecoveryOptions {
+  /** Require fresh full coverage before each new quote. Never downgrade to quick. */
+  requireFullScan?: boolean;
+  /** Immutable counts and review routes. Runs under the wallet lease, before quoting. */
+  onCoverage?: (routes: RecoveryRoutes) => void | Promise<void>;
   policy: AutoRecoveryPolicy;
   signer: { readonly address: string; signTransactions: Function };
   rpc: string;

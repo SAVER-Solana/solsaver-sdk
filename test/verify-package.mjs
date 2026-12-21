@@ -23,7 +23,7 @@ try {
   for (const f of pkg.files)
     assert.match(
       f.path,
-      /^(?:LICENSE|README\.md|SECURITY\.md|package\.json|index\.d\.ts|(?:auto|bulk|eligibility|index|modules)\.js|examples\/[a-z]+\.mjs)$/,
+      /^(?:LICENSE|README\.md|SECURITY\.md|package\.json|index\.d\.ts|(?:auto|bulk|eligibility|index|modules|routes)\.js|examples\/[a-z]+\.mjs)$/,
     );
   const run = (cmd, args) =>
     execFileSync(cmd, args, { cwd: tmp, stdio: 'inherit' });
@@ -48,7 +48,7 @@ try {
   }
   writeFileSync(
     join(tmp, 'types.mts'),
-    "import {getUsage, scanSmart, scanFull, scanChanges} from 'solsaver-sdk'; const usage = await getUsage({integrationKey: 'fixture'}); console.log(usage.remaining); const s=await scanSmart('wallet'); if(s.mode==='full')console.log(s.result.coverage,s.checkpoint); const r=await scanFull('wallet'); console.log(r.recoverySummary); for await(const e of scanChanges([]))if('checkpoint' in e) console.log(e.findingsChanged);",
+    "import {getUsage, scanSmart, scanFull, scanChanges} from 'solsaver-sdk'; const usage = await getUsage({integrationKey: 'fixture'}); console.log(usage.remaining); const s=await scanSmart('wallet'); if(s.mode==='full')console.log(s.result.coverage,s.checkpoint); const r=await scanFull('wallet'); console.log(r.recoverySummary,r.routes.modules); for await(const e of scanChanges([]))if('checkpoint' in e) console.log(e.findingsChanged);",
   );
   run(process.argv[2] || 'tsc', [
     '--strict',

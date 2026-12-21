@@ -60,6 +60,33 @@ Start without previousFull, then persist each returned checkpoint privately per 
 - After prepareBulk, job.estimate shows the modeled service fee, network reserve and net in decimal lamports for eligible bulk actions only. Actual proceeds require a finalized receipt. No all-protocol net amount is inferred.
 - Full scanChanges checkpoints now hash finding content. Watch findingsChanged for same-count changes, including the new findings-changed event. This is a review signal, not proof of profit. alert retains its quick-only threshold. Old checkpoints establish a fingerprint on the first new complete pass.
 
+## Full recovery routing in 0.11.0
+
+Use the same hosted scan as the web app and CLI. The SDK exposes a frozen, JSON-safe routing summary. This contains counts and suggested next steps. No route authorizes signing.
+
+```js
+import { scanFull } from 'solsaver-sdk'
+
+const report = await scanFull(process.argv[2], {
+  integrationKey: process.env.SOLSAVER_INTEGRATION_KEY
+})
+console.table(report.routes.modules)
+if (!report.routes.complete) process.exitCode = 2
+```
+
+| Route | Meaning |
+| --- | --- |
+| `hold` | Coverage is incomplete. Inspect the missing or incomplete modules and retry later. |
+| `empty` | This check returned no rows. |
+| `inventory` | Inspect holdings or active positions. No automatic action is proposed. |
+| `owner-review` | Inspect findings privately with the owner. Availability depends on the current account state. |
+| `check-bulk-inventory` | Inspect the separately verified token inventory before requesting a quote. |
+| `unsupported` | New module with no known execution policy. Auto Recovery holds the full cycle. |
+
+Use `report.routes.hasBulkCandidates` to decide whether to request a quote. The server checks minimums. A module with findings can include active accounts and duplicates. Never add module amounts or use them as an allowlist. History and nonce counts are separate. Use `report.createReviewLink()` on request for the existing owner review flow. No private link is included in the summary.
+
+For an authorized bot, set `requireFullScan: true` on `autoRecover()` and optionally supply `onCoverage(routes)` for a short local callback. A new quote then requires a full scan even when a recent checkpoint exists. Exhausted budgets and incomplete coverage stop that cycle. The callback runs under the strategy lease. Check `routes.complete` before acting. Existing tickets are reconciled first. Use `scanFull()` independently for discovery when no accounts are authorized for cleanup.
+
 ## Upgrade to 0.10.0
 
 For local execution, update the CLI pin in the installation instructions below together with the SDK. This release pins CLI 1.1.1. If you still use SDK 0.9.1, retain its matching CLI revision until you upgrade both packages. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.

@@ -1,4 +1,4 @@
-import { scan, scanFull, autoRecover } from 'solsaver-sdk';
+import { scan, scanFull, autoRecover, expectedModules } from 'solsaver-sdk';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const wallet = '11111111111111111111111111111111';
@@ -304,4 +304,68 @@ test('public autoRecover integration previews a real SDK quote without a signer 
   });
   assert.equal(result.state, 'preview');
   assert.equal(creates.length, 1);
+});
+
+test('an authorized full cycle surfaces all modules while the quote stays token-only', async (t) => {
+  const { report, creates } = setup(t);
+  Object.assign(report, {
+    deepStatus: 'complete',
+    history: { status: 'complete', nonces: [], findings: [], errors: [] },
+    protocols: {
+      status: 'complete',
+      modules: Object.fromEntries(
+        expectedModules.map((name) => [
+          name,
+          {
+            status: 'complete',
+            findings: [{ kind: 'token', lamports: 999999 }],
+          },
+        ]),
+      ),
+    },
+  });
+  report.quick.scannedAt = new Date().toISOString();
+  const stateDir = await mkdtemp(join(tmpdir(), 'full-preview-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  let observations = 0;
+  const options = {
+    stateDir,
+    requireFullScan: true,
+    integrationKey: 'ss_' + 'a'.repeat(64),
+    rpc: 'https://rpc.test',
+    signer: {
+      address: wallet,
+      signTransactions() {
+        throw Error('unexpected signing');
+      },
+    },
+    policy: {
+      ...policy,
+      wallet,
+      serviceWallet,
+      execute: false,
+      expiresAt: Date.now() + 60000,
+      minBatchNetLamports: 100n,
+      maxNetworkLamportsPerRun: 105000n,
+      maxNetworkLamportsPerDay: 105000n,
+    },
+    withIdleWallet: (run) => run([{ account, kind: 'token' }]),
+    onCoverage(routes) {
+      observations++;
+      assert.equal(routes.modules.length, observations === 3 ? 41 : 40);
+      if (observations === 3)
+        assert.equal(routes.modules.at(-1).route, 'unsupported');
+      assert(routes.ownerReview);
+    },
+  };
+  for (let i = 0; i < 2; i++) {
+    const result = await autoRecover(options);
+    assert.equal(result.state, 'preview');
+    assert.equal(result.estimate.accounts, 1);
+  }
+  assert.equal(observations, 2);
+  assert.equal(creates.length, 2);
+  report.protocols.modules.unknown = { status: 'complete', findings: [] };
+  assert.equal((await autoRecover(options)).state, 'scan-unavailable');
+  assert.equal(creates.length, 2);
 });

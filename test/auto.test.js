@@ -256,3 +256,14 @@ test('duplicate or invalid submission records cannot settle on restart', async (
     assert.ok(JSON.parse(await readFile(f.file, 'utf8')).ticket);
   }
 });
+test('required full coverage never downgrades to quick or spends a depleted scan budget', async (t) => {
+  const f = await fixture(t);
+  f.opts.requireFullScan = true;
+  f.opts.fullBudgetAvailable = false;
+  assert.equal((await f.run(f.opts)).state, 'scan-unavailable');
+  assert.equal(f.counters.scan, 0);
+  f.opts.fullBudgetAvailable = true;
+  assert.equal((await f.run(f.opts)).state, 'scan-unavailable');
+  assert.equal(f.counters.prepare, 0);
+  assert.equal(f.counters.sign, 0);
+});

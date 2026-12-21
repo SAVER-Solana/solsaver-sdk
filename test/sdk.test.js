@@ -321,7 +321,7 @@ test('monitor respects active wallets, fee assumptions and never submits anythin
     if (expected === 'review') assert.equal(r.estimatedQuickNetLamports, 110n);
   }
 });
-test('a temporarily active or cached wallet is reviewed exactly once when it becomes eligible', async t => {
+test('a temporarily active or cached wallet is reviewed exactly once when it becomes eligible', async (t) => {
   const { monitor } = await import('solsaver-sdk');
   let reused = false;
   mock(t, () => ({
@@ -333,16 +333,69 @@ test('a temporarily active or cached wallet is reviewed exactly once when it bec
     let previous = [];
     for (let pass = 0; pass < 3; pass++) {
       reused = cached && pass === 0;
-      const [r] = await Array.fromAsync(monitor([wallet], {
-        previous,
-        minIntervalMs: 0,
-        recentActivity: !cached && pass === 0 ? [wallet] : [],
-        networkReserveLamports: 0n,
-        minEstimatedNetLamports: 1n,
-      }));
-      assert.equal(r.decision, [cached ? 'unchanged' : 'active', 'review', 'unchanged'][pass]);
+      const [r] = await Array.fromAsync(
+        monitor([wallet], {
+          previous,
+          minIntervalMs: 0,
+          recentActivity: !cached && pass === 0 ? [wallet] : [],
+          networkReserveLamports: 0n,
+          minEstimatedNetLamports: 1n,
+        }),
+      );
+      assert.equal(
+        r.decision,
+        [cached ? 'unchanged' : 'active', 'review', 'unchanged'][pass],
+      );
       assert.equal(!!r.item.checkpoint.reviewDeferred, pass === 0);
       previous = [JSON.parse(JSON.stringify(r.item.checkpoint))];
     }
   }
+});
+test('all 40 modules have independent routes and incomplete coverage blocks every route', async (t) => {
+  const r = full();
+  delete r.protocols.modules.sample;
+  assert.equal(expectedModules.length, 40);
+  for (const m of Object.values(r.protocols.modules))
+    m.findings = [{ kind: 'token', lamports: 100000 }];
+  mock(t, () => r);
+  const a = await scanFull(wallet);
+  assert.equal(a.routes.modules.length, 40);
+  assert.equal(
+    a.routes.modules.filter((m) => m.route === 'check-bulk-inventory').length,
+    2,
+  );
+  assert.equal(
+    a.routes.modules.find((m) => m.name === 'liquid-staking-holdings').route,
+    'inventory',
+  );
+  assert.equal(
+    a.routes.modules.find((m) => m.name === 'jupiter-dca').route,
+    'owner-review',
+  );
+  assert.equal(a.bulkInventory.accounts, 2);
+  assert.throws(() => {
+    a.routes.modules[0].route = 'claim';
+  });
+  for (const name of expectedModules) {
+    const row = r.protocols.modules[name];
+    delete r.protocols.modules[name];
+    const b = await scanFull(wallet);
+    assert.equal(
+      b.routes.modules.find((m) => m.name === name).status,
+      'missing',
+    );
+    assert(b.routes.modules.every((m) => m.route === 'hold'));
+    assert.equal(b.routes.hasBulkCandidates, false);
+    await assert.rejects(b.prepareBulk({}), { code: 'INCOMPLETE_SCAN' });
+    r.protocols.modules[name] = row;
+  }
+});
+test('unrecognized modules stay unsupported and cannot add money to inventory', async (t) => {
+  mock(t, () => full());
+  const r = await scanFull(wallet);
+  assert.equal(
+    r.routes.modules.find((m) => m.name === 'sample').route,
+    'unsupported',
+  );
+  assert.equal(r.bulkInventory.grossLamports, 133n);
 });

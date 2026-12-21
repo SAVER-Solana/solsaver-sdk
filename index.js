@@ -2,6 +2,7 @@ import { bulkKind } from './eligibility.js';
 import { createHash } from 'node:crypto';
 import { expectedModules } from './modules.js';
 export { expectedModules };
+import { recoveryRoutes } from './routes.js';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -329,6 +330,8 @@ function fullResult(report, reused, integrationKey) {
     (manifest?.version === 1 &&
       Array.isArray(manifest.names) &&
       manifest.names.every((n) => typeof n === 'string') &&
+      new Set(manifest.names).size === manifest.names.length &&
+      manifest.names.every((n) => n.trim().length > 0) &&
       manifest.names.length > 0);
   const required = new Set([
     ...expectedModules,
@@ -370,7 +373,7 @@ function fullResult(report, reused, integrationKey) {
         (protocols.modules[m.name].findingCount ?? m.findings.length) ===
           m.findings.length,
     );
-  return {
+  const result = {
     ...quick,
     coverage,
     quickComplete: quick.complete,
@@ -390,6 +393,7 @@ function fullResult(report, reused, integrationKey) {
     createReviewLink: reviewLink(report.id, integrationKey),
     ...bulkActions(report, complete, integrationKey),
   };
+  return { ...result, routes: recoveryRoutes(result) };
 }
 
 export async function scanFull(wallet, options = {}) {
