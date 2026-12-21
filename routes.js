@@ -64,3 +64,4 @@ export function recoveryRoutes(result) {
         result.bulkInventory.accounts > 0),
   });
 }
+export const scanHandles = new WeakMap();

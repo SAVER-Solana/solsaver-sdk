@@ -63,7 +63,7 @@ async function independentlyFinalized(rpc, submissions, receipt, signal) {
   }
 }
 const kinds = new Set(['token', 'token-excess']);
-async function save(dir, file, state) {
+export async function save(dir, file, state) {
   const temp = file + '.' + randomUUID();
   try {
     const f = await open(temp, 'wx', 0o600);
@@ -177,6 +177,7 @@ export function makeAutoRecovery({
               state.ticket.serviceWallet === policy.serviceWallet)),
         'INVALID_AUTO_STATE',
       );
+      requireValue(state.directPending === undefined || state.directPending === null, 'DIRECT_SETTLEMENT_PENDING');
       if (state.ticket) {
         const receipt = await checkBulkStatus(state.ticket, { signal });
         if (receipt.state === 'complete') {

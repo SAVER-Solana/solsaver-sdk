@@ -6,6 +6,8 @@ Scan Solana wallets for recoverable account rent, inspect history and 40 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
+[Retired-account operator preview](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · Five additional single-account paths in the source checkout. Separate installation and explicit grants required.
+
 ## First scan
 
 Use Node.js 22+ and ES modules. Scanning has no runtime dependencies.

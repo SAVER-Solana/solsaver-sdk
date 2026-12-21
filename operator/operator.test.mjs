@@ -1,0 +1,359 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  Keypair,
+  ComputeBudgetProgram,
+  SystemProgram,
+  Transaction,
+  AddressLookupTableProgram,
+  StakeProgram,
+} from '@solana/web3.js';
+import bs58 from 'bs58';
+import { recoverOne, capabilities } from './index.mjs';
+import { action, verify, hash } from './verify.mjs';
+import { expectedModules, autoRecover } from '../index.js';
+const user = Keypair.generate(),
+  key = Keypair.generate().publicKey,
+  recipient = Keypair.generate().publicKey,
+  wallet = String(user.publicKey),
+  account = String(key),
+  serviceWallet = String(recipient);
+const d = Buffer.alloc(56);
+d.writeUInt32LE(1);
+d.writeBigUInt64LE(1n, 4);
+d[21] = 1;
+user.publicKey.toBuffer().copy(d, 22);
+const src = {
+  owner: String(AddressLookupTableProgram.programId),
+  lamports: 2000000,
+  executable: false,
+  data: [d.toString('base64'), 'base64'],
+};
+const p = {
+  kind: 'lut-close',
+  wallet,
+  account,
+  serviceWallet,
+  retired: true,
+  dataHash: hash(d),
+  grossLamports: 2000000,
+  feeBps: 2000,
+  maxServiceLamports: 400000,
+  minNetLamports: 1000000,
+  maxNetworkLamportsPerDay: 10000,
+  maxNetworkLamportsPerRun: 5000,
+  expiresAt: Date.now() + 120000,
+};
+const ix = AddressLookupTableProgram.closeLookupTable({
+  lookupTable: key,
+  authority: user.publicKey,
+  recipient: user.publicKey,
+});
+function build(toPubkey = recipient) {
+  const tx = new Transaction({
+    feePayer: user.publicKey,
+    recentBlockhash: String(Keypair.generate().publicKey),
+  }).add(
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 100000 }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 0 }),
+    ix,
+    SystemProgram.transfer({
+      fromPubkey: user.publicKey,
+      toPubkey,
+      lamports: 399000,
+    }),
+  );
+  return {
+    tx,
+    plan: {
+      id: 'b'.repeat(48),
+      expiresAt: p.expiresAt,
+      accounts: [account],
+      wallet,
+      serviceWallet,
+      kind: p.kind,
+      advanceLamports: 0,
+      serviceFeeBps: 2000,
+      grossLamports: 2000000,
+      networkFeeLamports: 5000,
+      customerNetLamports: 1596000,
+      serviceFeeLamports: 399000,
+      computeUnitLimit: 100000,
+      computeUnitPriceMicroLamports: 0,
+      transaction: tx
+        .serialize({ requireAllSignatures: false })
+        .toString('base64'),
+    },
+  };
+}
+test('exact reconstruction, cooldown, redirected service and limits', () => {
+  assert.equal(capabilities().length, 40);
+  assert.equal(
+    verify(p, build().plan, action(p, src, 1, 999), 5000).net,
+    1596000,
+  );
+  assert.throws(() => action(p, src, 1, 514));
+  assert.throws(
+    () => verify(p, build(Keypair.generate().publicKey).plan, ix, 5000),
+    /MESSAGE_CHANGED/,
+  );
+  assert.throws(
+    () => verify({ ...p, maxServiceLamports: 0 }, build().plan, ix, 5000),
+    /NET_LIMIT/,
+  );
+  assert.throws(
+    () => action(p, { ...src, lamports: 123 }, 1, 999),
+    /SOURCE_CHANGED/,
+  );
+});
+for (const [kind, owner, len] of [
+  ['nonce', String(SystemProgram.programId), 80],
+  ['stake-withdraw', String(StakeProgram.programId), 200],
+  ['buffer-close', 'BPFLoaderUpgradeab1e11111111111111111111111', 40],
+  ['wsol-unwrap', 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 165],
+]) {
+  test(
+    kind + ' rejects modified authority, active state or missing permission',
+    () => {
+      const b = Buffer.alloc(len),
+        u = user.publicKey.toBuffer();
+      if (len === 80) {
+        b.writeUInt32LE(1);
+        b.writeUInt32LE(1, 4);
+        u.copy(b, 8);
+      }
+      if (len === 200) {
+        b.writeUInt32LE(2);
+        u.copy(b, 12);
+        u.copy(b, 44);
+        b.writeBigUInt64LE(1n, 172);
+      }
+      if (len === 40) {
+        b.writeUInt32LE(1);
+        b[4] = 1;
+        u.copy(b, 5);
+      }
+      if (len === 165) {
+        bs58
+          .decode('So11111111111111111111111111111111111111112')
+          .forEach((v, i) => (b[i] = v));
+        u.copy(b, 32);
+        b[108] = 1;
+        b[109] = 1;
+      }
+      const check = (approved = true) =>
+        action(
+          {
+            ...p,
+            kind,
+            dataHash: hash(b),
+            noPendingNonceTransactions: approved,
+          },
+          { ...src, owner, data: [b.toString('base64'), 'base64'] },
+          2,
+          999,
+        );
+      assert.equal(String(check().programId), owner);
+      if (len === 80) assert.throws(() => check(false));
+      if (len === 200) b.writeBigUInt64LE(2n, 172);
+      else b.fill(0);
+      assert.throws(() => check());
+    },
+  );
+}
+test('preview, local signature verification, lost response, blocking bulk, finalized restart, no duplicate', async (t) => {
+  const stateDir = await mkdtemp(join(tmpdir(), 'direct-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  let submits = 0,
+    signs = 0,
+    signed,
+    signature,
+    final = false;
+  const { plan } = build();
+  const opts = {
+    stateDir,
+    policy: p,
+    integrationKey: 'ss_' + 'a'.repeat(64),
+    rpc: 'https://rpc.test',
+    withIdleWallet: (run) => run([{ account, kind: p.kind }]),
+    signer: {
+      address: wallet,
+      signTransactions: async ([tx]) => {
+        signs++;
+        const s = Transaction.from(Buffer.from(plan.transaction, 'base64'));
+        assert.deepEqual(Buffer.from(tx.messageBytes), s.serializeMessage());
+        s.partialSign(user);
+        return [{ [wallet]: s.signature }];
+      },
+    },
+  };
+  const before = [
+    { lamports: 10000000, executable: false },
+    { lamports: 3000000, executable: false },
+    src,
+  ];
+  const after = [{ lamports: 11596000 }, { lamports: 3399000 }, null];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const data = JSON.parse(init.body || '{}');
+    if (url === opts.rpc) {
+      let result;
+      switch (data.method) {
+        case 'getGenesisHash':
+          result = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
+          break;
+        case 'getMultipleAccounts':
+          result = { context: { slot: 999 }, value: before };
+          break;
+        case 'getAccountInfo':
+          result = { value: src };
+          break;
+        case 'getFeeForMessage':
+          result = { value: 5000 };
+          break;
+        case 'simulateTransaction':
+          assert.equal(data.params[0], plan.transaction);
+          result = { value: { err: null, accounts: after } };
+          break;
+        case 'getTransaction': {
+          const keys = Transaction.from(Buffer.from(signed, 'base64'))
+            .compileMessage()
+            .accountKeys.map(String);
+          const bals = (arr) =>
+            keys.map(
+              (k) =>
+                arr[[wallet, serviceWallet, account].indexOf(k)]?.lamports ?? 0,
+            );
+          result = final
+            ? {
+                transaction: [signed, 'base64'],
+                meta: {
+                  err: null,
+                  fee: 5000,
+                  preBalances: bals(before),
+                  postBalances: bals(after),
+                },
+              }
+            : null;
+          break;
+        }
+        default:
+          throw Error('unexpected rpc');
+      }
+      return Response.json({ id: 1, result });
+    }
+    if (url.endsWith('/release')) return Response.json({});
+    if (url.endsWith('/api/scans'))
+      return Response.json({
+        wallet,
+        id: 'a'.repeat(48),
+        quickStatus: 'complete',
+        quick: {
+          wallet,
+          complete: true,
+          scannedAt: new Date().toISOString(),
+          accounts: [],
+        },
+        deepStatus: 'complete',
+        history: { status: 'complete', errors: [], nonces: [], findings: [] },
+        protocols: {
+          status: 'complete',
+          modules: Object.fromEntries(
+            expectedModules.map((n) => [
+              n,
+              {
+                status: 'complete',
+                findings:
+                  n === 'lookup-table-authority'
+                    ? [{ account, closable: true }]
+                    : [],
+              },
+            ]),
+          ),
+        },
+      });
+    if (url.endsWith('/plans')) return Response.json(plan);
+    if (url.endsWith('/submit')) {
+      submits++;
+      signed = data.transaction;
+      signature = bs58.encode(
+        Transaction.from(Buffer.from(signed, 'base64')).signature,
+      );
+      throw Error('lost');
+    }
+    if (url.endsWith('/status'))
+      return Response.json({ signature, settlement: { matched: true } });
+    throw Error('unexpected');
+  });
+  assert.equal((await recoverOne(opts)).state, 'preview');
+  assert.equal(signs, 0);
+  opts.policy = { ...p, execute: true };
+  await assert.rejects(recoverOne(opts), /lost/);
+  assert.equal((await recoverOne(opts)).state, 'held');
+  await assert.rejects(
+    autoRecover({
+      ...opts,
+      policy: {
+        ...p,
+        execute: false,
+        maxFeeBps: 1000,
+        minEstimatedNetLamports: 1n,
+        minBatchNetLamports: 1n,
+        maxNetworkLamportsPerRun: 5000n,
+        maxNetworkLamportsPerDay: 10000n,
+      },
+    }),
+    /DIRECT_SETTLEMENT_PENDING/,
+  );
+  final = true;
+  assert.equal((await recoverOne(opts)).state, 'settled');
+  await assert.rejects(recoverOne(opts), /GRANT_SPENT/);
+  assert.equal(signs, 1);
+  assert.equal(submits, 1);
+});
+
+import { main } from './cli.mjs';
+import { runRetired } from './index.mjs';
+test('CLI defaults fail closed and maps the complete registry', async () => {
+  const rows = await main(['coverage']);
+  assert.deepEqual(
+    rows.map((r) => r.name),
+    expectedModules,
+  );
+  assert.equal(rows.filter((r) => r.mode === 'bulk').length, 2);
+  assert.equal(rows.filter((r) => r.mode === 'manual-or-inventory').length, 33);
+  await assert.rejects(main(['execute', 'relative.json']), /USAGE/);
+  await assert.rejects(main(['preview', '/tmp/x.json', '--execute']), /USAGE/);
+  await assert.rejects(runRetired({}, { intervalMs: 0 }), /INVALID_INTERVAL/);
+});
+
+test('priority fee is included in the exact service split and local cap', () => {
+  const { tx, plan } = build();
+  tx.instructions[0] = ComputeBudgetProgram.setComputeUnitLimit({
+    units: 14400,
+  });
+  tx.instructions[1] = ComputeBudgetProgram.setComputeUnitPrice({
+    microLamports: 5000,
+  });
+  tx.instructions[3] = SystemProgram.transfer({
+    fromPubkey: user.publicKey,
+    toPubkey: recipient,
+    lamports: 398985,
+  });
+  Object.assign(plan, {
+    computeUnitLimit: 14400,
+    computeUnitPriceMicroLamports: 5000,
+    networkFeeLamports: 5072,
+    serviceFeeLamports: 398985,
+    customerNetLamports: 1595943,
+    transaction: tx
+      .serialize({ requireAllSignatures: false })
+      .toString('base64'),
+  });
+  assert.throws(() => verify(p, plan, ix, 5072), /NETWORK_LIMIT/);
+  const allowed = { ...p, maxNetworkLamportsPerRun: 5072 };
+  assert.equal(verify(allowed, plan, ix, 5072).net, 1595943);
+  assert.throws(() => verify(allowed, plan, ix, 5000));
+});

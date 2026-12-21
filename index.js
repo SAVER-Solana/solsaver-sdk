@@ -2,7 +2,7 @@ import { bulkKind } from './eligibility.js';
 import { createHash } from 'node:crypto';
 import { expectedModules } from './modules.js';
 export { expectedModules };
-import { recoveryRoutes } from './routes.js';
+import { recoveryRoutes, scanHandles } from './routes.js';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -393,7 +393,9 @@ function fullResult(report, reused, integrationKey) {
     createReviewLink: reviewLink(report.id, integrationKey),
     ...bulkActions(report, complete, integrationKey),
   };
-  return { ...result, routes: recoveryRoutes(result) };
+  const full = { ...result, routes: recoveryRoutes(result) };
+  scanHandles.set(full, report.id);
+  return full;
 }
 
 export async function scanFull(wallet, options = {}) {
