@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 // Public CLI sources at SAVER-Solana/solsaver-cli a51361f3e0f7c3840022d8ce72e3654ad7ecad70.
+// 1.2.0 adds read-only discovery. The four signing dependencies are byte-identical.
+const modern = '9c69837de31158bc8f783544270e1bbeb2afb37cc8eebb462d3cb1dd18b69e66';
+const scan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const hashes = {
   authority: '62407f47977c2affefa39cb20e0ee87df08d39ba51a1b63ee0793a3d922da9b6',
   pricing: '8f87225e287ab82d0eb3ca99101796479280835c317cf027547226f28eccb752',
@@ -10,7 +13,7 @@ const hashes = {
   solsaver: '33b98a13b9b08b387a8b3b68c0427beac8838f41bc2393fef4787057bd3b8d1f',
   verify: 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1',
 };
-async function loadClient(ErrorType) {
+export async function loadClient(ErrorType) {
   try {
     const entry = import.meta.resolve('solsaver-cli/cli/solsaver.mjs');
     if (
@@ -20,7 +23,14 @@ async function loadClient(ErrorType) {
       throw Error();
     for (const [file, expected] of Object.entries(hashes)) {
       const bytes = await readFile(new URL(file + '.mjs', entry));
-      if (createHash('sha256').update(bytes).digest('hex') !== expected)
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      if (file === 'solsaver' && digest === modern) {
+        const discovery = await readFile(new URL('scan.mjs', entry));
+        if (createHash('sha256').update(discovery).digest('hex') !== scan)
+          throw Error();
+        continue;
+      }
+      if (digest !== expected)
         throw Error();
     }
     return await import(entry);

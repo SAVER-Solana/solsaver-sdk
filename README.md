@@ -89,7 +89,7 @@ For an authorized bot, set `requireFullScan: true` on `autoRecover()` and option
 
 ## Upgrade to 0.10.0
 
-For local execution, update the CLI pin in the installation instructions below together with the SDK. This release pins CLI 1.1.1. If you still use SDK 0.9.1, retain its matching CLI revision until you upgrade both packages. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
+For local execution, update the CLI pin in the installation instructions below together with the SDK. SDK 0.11.1 accepts CLI 1.2.0 and the previous 1.1.1 signing client by exact source hashes. SDK 0.11.0 requires CLI 1.1.1 (a51361f3e0f7c3840022d8ce72e3654ad7ecad70). If you still use SDK 0.9.1, retain its matching CLI revision until you upgrade both packages. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
 
 ## Auto Recovery
 
@@ -286,7 +286,7 @@ For `BELOW_BULK_THRESHOLD` or `BULK_NOT_AVAILABLE`, offer private web review. On
 **This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. Install the exact optional CLI source alongside the SDK and commit your lockfile.
 
 ```sh
-npm install github:SAVER-Solana/solsaver-cli#a51361f3e0f7c3840022d8ce72e3654ad7ecad70
+npm install github:SAVER-Solana/solsaver-cli#3b14ce3ecac02b33d5a48a7a1b319f259ef47fa1
 ```
 
 Provide a Solana Kit compatible signer you control. The approval callback must return exactly `true`. Use an independent account-to-action map created by the operator. This example also requires a separate approval function from your application.

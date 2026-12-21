@@ -1,6 +1,6 @@
 {
   "name": "solsaver-sdk",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Solana recovery SDK for trading bots and agents. Scan 40 modules, monitor wallets and automate verified local bulk recovery with operator policy.",
   "type": "module",
   "main": "./index.js",

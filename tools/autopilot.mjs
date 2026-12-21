@@ -1,4 +1,5 @@
 // Schedule this single pass under an operator account with private storage.
+import { notify } from './notify.mjs';
 import { checkpoints } from './checkpoints.mjs';
 import { monitor } from 'solsaver-sdk';
 import { readFile, writeFile, rename, rm } from 'node:fs/promises';
@@ -56,6 +57,7 @@ for (const [index, wallet] of wallets.entries()) {
       process.exitCode = 2;
       continue;
     }
+    if (decision === 'review') await notify(index);
     previous.set(wallet, item.checkpoint);
     const temp = file + '.' + randomUUID();
     try {
