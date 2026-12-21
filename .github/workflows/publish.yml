@@ -2,10 +2,13 @@ name: Publish
 # Publishes solsaver-sdk to npm with trusted publishing (OIDC): no npm token is stored anywhere.
 # One-time setup on npmjs.com → solsaver-sdk → Settings → Trusted Publisher:
 #   GitHub Actions, organization SAVER-Solana, repository solsaver-sdk, workflow publish.yml.
-# Release: set "version" in package.json, push, then push the tag v<version>.
+# Release: raise "version" in package.json and push to main. A version already on npm is skipped,
+# so every other push to main only runs the checks.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['package.json', '.github/workflows/publish.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -28,10 +31,8 @@ jobs:
           registry-url: https://registry.npmjs.org
       # Trusted publishing needs npm 11.5.1 or later.
       - run: npm install -g npm@^11.5.1
-      - name: Tag must match package.json
-        run: |
-          version=$(node -p "require('./package.json').version")
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+      - name: Only from main
+        run: test "$GITHUB_REF" = refs/heads/main
       - run: npm test
       - run: npm install --prefix "$RUNNER_TEMP/check" --ignore-scripts --no-audit --no-fund typescript@5.9.3
       - run: node test/verify-package.mjs "$RUNNER_TEMP/check/node_modules/.bin/tsc"
