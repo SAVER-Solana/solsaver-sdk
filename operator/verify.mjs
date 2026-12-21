@@ -10,6 +10,8 @@ import {
 } from '@solana/web3.js';
 
 export const sources = Object.freeze({
+  'pump-creator': 'pump-creator-fees',
+  'raydium-creator': 'raydium-cpmm-creator',
   'lut-close': 'lookup-table-authority',
   'buffer-close': 'program-buffers',
   'stake-withdraw': 'stake-withdraw-authority',
@@ -129,30 +131,38 @@ export function action(p, info, epoch, slot) {
   return close(Buffer.from([9]), [key, user, user]);
 }
 export function verify(p, plan, ix, fee) {
+  const ray = p.kind === 'raydium-creator';
   const gross = p.grossLamports;
   need(
     natural(fee) &&
       fee >= 5000 &&
       fee <= p.maxNetworkLamportsPerRun &&
-      fee < gross,
+      (ray || fee < gross),
     'NETWORK_LIMIT',
   );
-  const service = Number((BigInt(gross - fee) * BigInt(p.feeBps)) / 10000n),
-    net = gross - fee - service;
-  need(net >= p.minNetLamports && service <= p.maxServiceLamports, 'NET_LIMIT');
+  const service = ray
+      ? 0
+      : Number((BigInt(gross - fee) * BigInt(p.feeBps)) / 10000n),
+    net = ray ? -fee - ix.deposits : gross - fee - service;
+  need(
+    ray || (net >= p.minNetLamports && service <= p.maxServiceLamports),
+    'NET_LIMIT',
+  );
   need(
     plan.wallet === p.wallet &&
       plan.serviceWallet === p.serviceWallet &&
       plan.kind === p.kind &&
       plan.accounts?.length === 1 &&
       plan.accounts[0] === p.account &&
-      plan.grossLamports === gross &&
-      plan.advanceLamports === 0 &&
+      (ray
+        ? !plan.advanceLamports
+        : plan.grossLamports === gross && plan.advanceLamports === 0) &&
       !plan.sponsored &&
       plan.serviceFeeBps === p.feeBps &&
       plan.networkFeeLamports === fee &&
-      plan.serviceFeeLamports === service &&
-      plan.customerNetLamports === net,
+      (ray ||
+        (plan.serviceFeeLamports === service &&
+          plan.customerNetLamports === net)),
   );
   const wire = Buffer.from(plan.transaction, 'base64');
   need(wire.length <= 1232 && wire.toString('base64') === plan.transaction);
@@ -174,7 +184,7 @@ export function verify(p, plan, ix, fee) {
   }).add(
     ComputeBudgetProgram.setComputeUnitLimit({ units }),
     ComputeBudgetProgram.setComputeUnitPrice({ microLamports: price }),
-    ix,
+    ...(ray ? ix.instructions : [ix]),
   );
   if (service)
     tx.add(

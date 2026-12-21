@@ -1,6 +1,6 @@
 {
   "name": "solsaver-sdk",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "description": "Solana recovery SDK for trading bots and agents. Scan 40 modules, monitor wallets and automate verified local bulk recovery with operator policy.",
   "type": "module",
   "main": "./index.js",
@@ -9,7 +9,9 @@
     ".": {
       "types": "./index.d.ts",
       "import": "./index.js"
-    }
+    },
+    "./operator": "./operator/index.mjs",
+    "./operator/cli": "./operator/cli.mjs"
   },
   "files": [
     "index.js",
@@ -20,7 +22,12 @@
     "modules.js",
     "routes.js",
     "eligibility.js",
-    "auto.js"
+    "auto.js",
+    "operator/index.mjs",
+    "operator/cli.mjs",
+    "operator/verify.mjs",
+    "operator/creator.mjs",
+    "operator/README.md"
   ],
   "engines": {
     "node": ">=22"
@@ -51,5 +58,17 @@
     "bulk-recovery",
     "defi"
   ],
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "peerDependencies": {
+    "@solana/web3.js": "1.98.4",
+    "bs58": "6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@solana/web3.js": {
+      "optional": true
+    },
+    "bs58": {
+      "optional": true
+    }
+  }
 }

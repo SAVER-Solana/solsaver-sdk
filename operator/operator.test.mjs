@@ -323,7 +323,7 @@ test('CLI defaults fail closed and maps the complete registry', async () => {
     expectedModules,
   );
   assert.equal(rows.filter((r) => r.mode === 'bulk').length, 2);
-  assert.equal(rows.filter((r) => r.mode === 'manual-or-inventory').length, 33);
+  assert.equal(rows.filter((r) => r.mode === 'manual-or-inventory').length, 31);
   await assert.rejects(main(['execute', 'relative.json']), /USAGE/);
   await assert.rejects(main(['preview', '/tmp/x.json', '--execute']), /USAGE/);
   await assert.rejects(runRetired({}, { intervalMs: 0 }), /INVALID_INTERVAL/);

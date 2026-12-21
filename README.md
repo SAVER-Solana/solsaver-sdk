@@ -6,7 +6,7 @@ Scan Solana wallets for recoverable account rent, inspect history and 40 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
-[Retired-account operator preview](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · Five additional single-account paths in the source checkout. Separate installation and explicit grants required.
+[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.12.0 includes seven single-use routes in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 31 modules require review or provide inventory.
 
 ## First scan
 
@@ -93,7 +93,7 @@ For an authorized bot, set `requireFullScan: true` on `autoRecover()` and option
 
 ## Upgrade to 0.10.0
 
-For local execution, update the CLI pin in the installation instructions below together with the SDK. SDK 0.11.2 rechecks wallet identity and expiry before submission. It accepts CLI 1.2.1, 1.2.0 and the previous 1.1.1 signing client by exact source hashes. SDK 0.11.0 requires CLI 1.1.1 (a51361f3e0f7c3840022d8ce72e3654ad7ecad70). If you still use SDK 0.9.1, retain its matching CLI revision until you upgrade both packages. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
+For local execution, update the CLI pin in the installation instructions below together with the SDK. SDK 0.12.0 rechecks wallet identity and expiry before submission. It accepts CLI 1.3.0, 1.2.1, 1.2.0 and the previous 1.1.1 signing client by exact source hashes. SDK 0.11.0 requires CLI 1.1.1 (a51361f3e0f7c3840022d8ce72e3654ad7ecad70). If you still use SDK 0.9.1, retain its matching CLI revision until you upgrade both packages. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
 
 ## Auto Recovery
 

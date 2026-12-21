@@ -1,6 +1,13 @@
-# SOLSAVER • Retired account operator
+# SOLSAVER • Single-use operator
 
-Source preview for bot-owned mainnet wallets. No live transaction has been qualified for this release. Use offline tests and preview before considering execution. This separate client is outside the npm 0.11.2 package and CLI 1.2.1 binary. The public bulk threshold and signing scope are unchanged.
+For bot-owned mainnet wallets. No live transaction has been qualified for this release. Use offline tests and preview before considering execution. CLI 1.3.0 bundles the operator. Replace `node operator/cli.mjs` below with `node solsaver-cli.cjs operator`. For SDK 0.12.0 install these optional peers in a dedicated project and review the lockfile.
+
+```sh
+npm pkg set overrides.jayson=5.1.0
+npm install --save-exact solsaver-sdk@0.12.0 @solana/web3.js@1.98.4 bs58@6.0.0
+```
+
+ The public bulk threshold and signing scope are unchanged.
 
 ## Check coverage
 
@@ -24,8 +31,10 @@ No key or network request is needed to print the map. The [40 modules](../module
 | wrapped-sol | wsol-unwrap for standard undelegated native SPL accounts without separate close authority. Converts the whole balance. Zero service share |
 | stake-staker-authority, program-data | Inventory only |
 | openbook-v1, serum-v3 | Owner review of open orders |
-| raydium-clmm, raydium-locked-clmm, raydium-locked-cpmm, raydium-cpmm-creator | Review position, lock and creator rights |
-| pump-creator-fees, pump-volume-accounts | Review creator vaults and volume accounts |
+| raydium-clmm, raydium-locked-clmm, raydium-locked-cpmm | Review position, lock and creator rights |
+| pump-creator-fees | pump-creator for native SOL only. Excludes PumpSwap and combined claims |
+| raydium-cpmm-creator | raydium-creator for two classic SPL mints with fresh wallet destinations |
+| pump-volume-accounts | Review volume accounts |
 | magiceden-bid-escrow, tensor-offers | Review active bids and escrow |
 | candy-machines, candy-machines-v2 | Review mint activity and authority |
 | raydium-launchlab, meteora-dbc-creator | Review creator balances and token destinations |
@@ -74,14 +83,21 @@ node operator/cli.mjs preview /absolute/private/policy.json
 
 The separate execute command requires execute true in the policy as well. Preview never signs. Use only self-funded wallets. No advances, sponsored transactions, asset sales or fee retuning. The independent check rebuilds the exact unsigned transaction, checks two simulations and validates the local signature. RPC reads cannot prevent concurrent third-party changes after the final check.
 
+## Creator fees
+
+Use the same wallet, service wallet, data hash, fee rate, network limits, lock and expiry as above. Replace retired with `authorizeCreatorFees: true`. Each creator grant covers one account, kind and fixed expiry. Never calculate a rolling expiry. A new collection needs a separately approved grant. Changing pool data requires a fresh review.
+
+- For `pump-creator`, pin the creator vault as account. Use its independently verified balance **minus** the zero-byte rent exemption for grossLamports. The fingerprint reports the full balance. Specify a positive minNetLamports and a maxServiceLamports.
+- For `raydium-creator`, pin the pool as account. Omit grossLamports, minNetLamports and maxServiceLamports. Specify maxDepositLamports (at most 10000000) and an assets array in pool order. Each entry must include mint, integer decimals, minNetRaw and maxServiceRaw. Supply both raw token limits as unsigned decimal strings. At least one minimum must be positive. Existing wallet destination accounts are refused. The wallet spends SOL on the network and on up to four token accounts including service destinations. Deposits are capped per grant separately from the daily network budget. Tokens have no guaranteed SOL value. Value them independently before granting permission.
+
 ## SDK integration
 
 ```js
-import { recoverOne, runRetired } from './operator/index.mjs';
+import { recoverOne, runRetired } from 'solsaver-sdk/operator';
 const settings = { policy, signer, withIdleWallet, rpc, integrationKey, stateDir, signal };
 const preview = await recoverOne({...settings, policy:{...policy, execute:false}});
 ```
 
 For an individually approved grant call runRetired(settings) from a supervised bot. It waits one hour between active-wallet skips and ends after one action or hold. An expired grant cannot sign. Use the existing autoRecover from this same checkout for recurring bulk cleanup. Both use one journal, lock and UTC network budget. Keep the limits consistent and never run an older SDK against this directory.
 
-On held, timeout or disconnect, stop trading and rerun preview with the same journal to reconcile first. A previous submission may settle even in preview. Settlement checks the finalized transaction bytes, signature, exact balance changes, fee and matching SOLSAVER receipt. No automatic resend. A missing receipt, permanently failed transaction or abandoned reservation may require operator investigation. Never delete state to force another attempt. After a crash remove only a stale lock after verifying the worker stopped. Grants are consumed permanently for that account in this journal. No unattended reuse of a recreated address.
+On held, timeout or disconnect, stop trading and rerun preview with the same journal to reconcile first. A previous submission may settle even in preview. Settlement checks the finalized transaction bytes, signature, exact balance changes, fee and matching SOLSAVER receipt. No automatic resend. A missing receipt, permanently failed transaction or abandoned reservation may require operator investigation. Never delete state to force another attempt. After a crash remove only a stale lock after verifying the worker stopped. Retired-account grants are consumed permanently for that account in this journal. No unattended reuse of a recreated address.

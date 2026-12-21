@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 // Public CLI sources at SAVER-Solana/solsaver-cli a51361f3e0f7c3840022d8ce72e3654ad7ecad70.
 // 1.2.0 adds read-only discovery. The four signing dependencies are byte-identical.
+const operatorCli = 'aaccb8961e85d255ec3641e5978b8b3b18fb75e7538e516249ca9fec0791225f';
 const guarded = '827c4ed097568fd7b21e5ce3f590965d03b837336d6a6e7918013076775c74d0';
 const modern = '9c69837de31158bc8f783544270e1bbeb2afb37cc8eebb462d3cb1dd18b69e66';
 const scan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
@@ -25,7 +26,7 @@ export async function loadClient(ErrorType) {
     for (const [file, expected] of Object.entries(hashes)) {
       const bytes = await readFile(new URL(file + '.mjs', entry));
       const digest = createHash('sha256').update(bytes).digest('hex');
-      if (file === 'solsaver' && (digest === modern || digest === guarded)) {
+      if (file === 'solsaver' && (digest === modern || digest === guarded || digest === operatorCli)) {
         const discovery = await readFile(new URL('scan.mjs', entry));
         if (createHash('sha256').update(discovery).digest('hex') !== scan)
           throw Error();

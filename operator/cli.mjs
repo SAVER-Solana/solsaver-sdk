@@ -37,6 +37,17 @@ export async function command(args) {
     if (row.state === 'held') process.exitCode = 3;
   } catch (e) {
     const codes = [
+      'BAD_CREATOR_SOURCE',
+      'PUMP_VAULT_CHANGED',
+      'POOL_CHANGED',
+      'MINT_MISMATCH',
+      'DEPOSIT_LIMIT',
+      'TOKEN_LIMIT',
+      'TOKEN_SIMULATION',
+      'RECEIVER_EXISTS',
+      'TOKEN_SETTLEMENT_MISMATCH',
+      'INVALID_RAW_LIMIT',
+      'ASSET_MISMATCH',
       'USAGE',
       'ADAPTER_REQUIRED',
       'POLICY_DISABLED',
@@ -66,4 +77,4 @@ export async function command(args) {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  await command(process.argv.slice(2));
+  command(process.argv.slice(2));

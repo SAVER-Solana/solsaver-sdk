@@ -1,3 +1,10 @@
+import {
+  pumpAction,
+  rayAction,
+  poolState,
+  checkTokenReceipt,
+  raw,
+} from './creator.mjs';
 import { mkdir, lstat, open, readFile, unlink } from 'node:fs/promises';
 import { join, isAbsolute } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -81,7 +88,9 @@ function validate(p) {
   need(
     Object.hasOwn(sources, p.kind) &&
       typeof p.execute === 'boolean' &&
-      p.retired === true,
+      (['pump-creator', 'raydium-creator'].includes(p.kind)
+        ? p.authorizeCreatorFees === true
+        : p.retired === true),
     'EXPLICIT_GRANT_REQUIRED',
   );
   for (const s of [p.wallet, p.serviceWallet, p.account]) address(s);
@@ -95,13 +104,26 @@ function validate(p) {
   );
   need(
     [
-      p.minNetLamports,
+      ...(p.kind === 'raydium-creator'
+        ? []
+        : [p.minNetLamports, p.grossLamports]),
       p.maxNetworkLamportsPerRun,
       p.maxNetworkLamportsPerDay,
-      p.grossLamports,
       p.expiresAt,
     ].every((n) => natural(n) && n > 0) &&
-      natural(p.maxServiceLamports) &&
+      (p.kind === 'raydium-creator'
+        ? natural(p.maxDepositLamports) &&
+          p.maxDepositLamports <= 10000000 &&
+          Array.isArray(p.assets) &&
+          p.assets.length === 2 &&
+          p.assets.every(
+            (a) =>
+              address(a.mint) &&
+              natural(a.decimals) &&
+              raw(a.maxServiceRaw) >= 0n,
+          ) &&
+          p.assets.map((a) => raw(a.minNetRaw)).some((x) => x > 0n)
+        : natural(p.maxServiceLamports)) &&
       p.maxNetworkLamportsPerRun <= 100000 &&
       p.maxNetworkLamportsPerRun <= p.maxNetworkLamportsPerDay,
     'INVALID_LIMITS',
@@ -139,11 +161,16 @@ async function reconcile(item, rpc, signal) {
   };
   need(
     delta(item.wallet) === item.net &&
-      delta(item.account) === -item.gross &&
-      m.postBalances[keys.indexOf(item.account)] === 0 &&
+      (item.outputs
+        ? delta(item.account) === 0
+        : delta(item.account) === -item.gross &&
+          (item.kind === 'pump-creator'
+            ? m.postBalances[keys.indexOf(item.account)] === item.rent
+            : m.postBalances[keys.indexOf(item.account)] === 0)) &&
       (!item.service || delta(item.recipient) === item.service),
     'SETTLEMENT_MISMATCH',
   );
+  if (item.outputs) checkTokenReceipt(item, keys, m);
   const status = await json(
     site + item.scan + '/plans/' + item.plan + '/status',
     undefined,
@@ -157,7 +184,9 @@ async function reconcile(item, rpc, signal) {
   return {
     state: 'settled',
     kind: item.kind,
-    netLamports: item.net,
+    ...(item.outputs
+      ? { assets: item.outputs, solChangeLamports: item.net }
+      : { netLamports: item.net }),
     networkLamports: item.fee,
     serviceLamports: item.service,
   };
@@ -171,7 +200,7 @@ export async function recoverOne({
   stateDir,
   signal,
 }) {
-  const p = Object.freeze({ execute: false, ...policy });
+  const p = Object.freeze({ execute: false, ...structuredClone(policy) });
   validate(p);
   need(
     isAbsolute(stateDir) && typeof withIdleWallet === 'function',
@@ -230,7 +259,15 @@ export async function recoverOne({
       s.day = day();
       s.reserved = '0';
     }
-    const grant = hash(Buffer.from(p.account));
+    const ray = p.kind === 'raydium-creator',
+      pump = p.kind === 'pump-creator';
+    const grant = hash(
+      Buffer.from(
+        ray || pump
+          ? p.account + ':' + p.kind + ':' + String(p.expiresAt)
+          : p.account,
+      ),
+    );
     s.consumed ??= [];
     need(
       Array.isArray(s.consumed) && !s.consumed.includes(grant),
@@ -303,20 +340,45 @@ export async function recoverOne({
           plan.transaction.length <= 1644,
       );
       const keys = [p.wallet, p.serviceWallet, p.account];
+      if (ray) {
+        const pool = (
+          await rpc('getAccountInfo', [
+            p.account,
+            { encoding: 'base64', commitment: 'confirmed' },
+          ])
+        ).value;
+        keys.push(...poolState(p, pool).keys);
+      }
       const { context, value: before } = await rpc('getMultipleAccounts', [
         keys,
         { encoding: 'base64', commitment: 'confirmed' },
       ]);
       need(
         natural(context.slot) &&
-          before.every((v) => v && !v.executable && natural(v.lamports)),
+          before.length === keys.length &&
+          before.every(
+            (v, i) =>
+              (ray && [5, 6, 9, 10].includes(i) && v === null) ||
+              (v && !v.executable && natural(v.lamports)),
+          ),
       );
       const epoch =
         p.kind === 'stake-withdraw'
           ? (await rpc('getEpochInfo', [{ commitment: 'confirmed' }])).epoch
           : 0;
       need(natural(epoch));
-      const ix = action(p, before[2], epoch, context.slot);
+      const rent =
+        ray || pump
+          ? await rpc('getMinimumBalanceForRentExemption', [
+              ray ? 165 : 0,
+              { commitment: 'confirmed' },
+            ])
+          : 0;
+      const ix = ray
+        ? rayAction(p, plan, before, rent)
+        : pump
+          ? pumpAction(p, before[2], rent)
+          : action(p, before[2], epoch, context.slot);
       const fee = (
         await rpc('getFeeForMessage', [
           Transaction.from(Buffer.from(plan.transaction, 'base64'))
@@ -343,13 +405,20 @@ export async function recoverOne({
         ]);
         need(
           v.err === null &&
-            v.accounts?.length === 3 &&
+            v.accounts?.length === keys.length &&
             v.accounts[0]?.lamports === before[0].lamports + net &&
             (!service ||
               v.accounts[1]?.lamports === before[1].lamports + service) &&
-            (v.accounts[2] === null || v.accounts[2].lamports === 0),
+            (ray
+              ? v.accounts[1]?.lamports === before[1].lamports
+              : pump
+                ? v.accounts[2]?.lamports === rent &&
+                  v.accounts[2]?.owner === before[2].owner &&
+                  v.accounts[2]?.data?.[0] === ''
+                : v.accounts[2] === null || v.accounts[2].lamports === 0),
           'SIMULATION_MISMATCH',
         );
+        if (ray) ix.check(v.accounts);
         check();
         need(Date.now() < plan.expiresAt, 'STALE_PLAN');
       };
@@ -358,7 +427,13 @@ export async function recoverOne({
         return {
           state: 'preview',
           kind: p.kind,
-          estimatedNetLamports: net,
+          ...(ray
+            ? {
+                assets: ix.outputs,
+                solChangeLamports: net,
+                depositLamports: ix.deposits,
+              }
+            : { estimatedNetLamports: net }),
           networkLamports: fee,
           serviceLamports: service,
         };
@@ -389,7 +464,9 @@ export async function recoverOne({
           },
         ])
       ).value;
-      action(p, fresh, epoch, context.slot);
+      if (ray) poolState(p, fresh);
+      else if (pump) pumpAction(p, fresh, rent);
+      else action(p, fresh, epoch, context.slot);
       check();
       s.reserved = String(BigInt(s.reserved) + BigInt(fee));
       s.consumed.push(grant);
@@ -406,6 +483,7 @@ export async function recoverOne({
         fee,
         service,
         gross: p.grossLamports,
+        ...(ray ? { outputs: ix.outputs } : pump ? { rent } : {}),
       };
       await save(stateDir, file, s);
       check();
