@@ -1,6 +1,6 @@
 # SOLSAVER Auto Recovery Quickstart
 
-Run a preview with no credentials. Then connect one bot-controlled wallet. The scheduled worker requires complete Full Scan coverage for each new quote. It can close approved empty token accounts and withdraw approved excess rent. All other findings stay outside automatic execution.
+Run a preview with no credentials. Then connect one bot-controlled wallet. The scheduled worker requires complete Full Scan coverage for each new quote. It can close approved empty token accounts and withdraw approved excess rent. The scheduled bulk worker skips other findings. See the [single-use operator](../operator/README.md) for seven separately authorized paths.
 
 ## 1. Try the offline preview
 
@@ -27,8 +27,8 @@ node tools/quickstart.mjs PUBLIC_ADDRESS
 Copy the reviewed [quickstart.mjs](quickstart.mjs) into your bot beside its entry point. Install the tested pair in the **bot project** and commit your lockfile. The CLI is required for execution.
 
 ```sh
-npm install --save-exact solsaver-sdk@0.11.2
-npm install github:SAVER-Solana/solsaver-cli#9f858e53b039e7d3958c1778cb33e83d1f8ca6d2
+npm install --save-exact solsaver-sdk@0.12.0
+npm install github:SAVER-Solana/solsaver-cli#a859bbc8bca852f177a05c772347e029786b9d2b
 ```
 
 [Request Full Scan and bulk access](https://solsaver.site/developer#automation). A trial key cannot run this worker. Provide an independent HTTPS Solana RPC and a private persistent directory on a POSIX filesystem (0700) outside your project. Use the same directory across restarts.

@@ -290,7 +290,7 @@ For `BELOW_BULK_THRESHOLD` or `BULK_NOT_AVAILABLE`, offer private web review. On
 **This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. Install the exact optional CLI source alongside the SDK and commit your lockfile.
 
 ```sh
-npm install github:SAVER-Solana/solsaver-cli#9f858e53b039e7d3958c1778cb33e83d1f8ca6d2
+npm install github:SAVER-Solana/solsaver-cli#a859bbc8bca852f177a05c772347e029786b9d2b
 ```
 
 Provide a Solana Kit compatible signer you control. The approval callback must return exactly `true`. Use an independent account-to-action map created by the operator. This example also requires a separate approval function from your application.
