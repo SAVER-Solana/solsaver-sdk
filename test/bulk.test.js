@@ -369,3 +369,19 @@ test('an authorized full cycle surfaces all modules while the quote stays token-
   assert.equal((await autoRecover(options)).state, 'scan-unavailable');
   assert.equal(creates.length, 2);
 });
+
+test('signing session refuses a switched wallet, expiry or cancellation', async () => {
+  const { checkSession } = await import('../bulk.js');
+  const job = { wallet, expiresAt: new Date(Date.now() + 60000).toISOString() };
+  const signer = { address: wallet };
+  const controller = new AbortController();
+  const check = () => checkSession(job, signer, controller.signal, Error);
+  check();
+  signer.address = serviceWallet;
+  assert.throws(check, /WALLET_MISMATCH/);
+  signer.address = wallet;
+  job.expiresAt = new Date(0).toISOString();
+  assert.throws(check, /EXPIRED_JOB/);
+  controller.abort();
+  assert.throws(check, { name: 'AbortError' });
+});

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 // Public CLI sources at SAVER-Solana/solsaver-cli a51361f3e0f7c3840022d8ce72e3654ad7ecad70.
 // 1.2.0 adds read-only discovery. The four signing dependencies are byte-identical.
+const guarded = 'b84c01082e9ca34722765994bcdab3f494121bf4402b98b8f6bb599423da7ce5';
 const modern = '9c69837de31158bc8f783544270e1bbeb2afb37cc8eebb462d3cb1dd18b69e66';
 const scan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const hashes = {
@@ -24,7 +25,7 @@ export async function loadClient(ErrorType) {
     for (const [file, expected] of Object.entries(hashes)) {
       const bytes = await readFile(new URL(file + '.mjs', entry));
       const digest = createHash('sha256').update(bytes).digest('hex');
-      if (file === 'solsaver' && digest === modern) {
+      if (file === 'solsaver' && (digest === modern || digest === guarded)) {
         const discovery = await readFile(new URL('scan.mjs', entry));
         if (createHash('sha256').update(discovery).digest('hex') !== scan)
           throw Error();
@@ -57,6 +58,12 @@ export function validRpc(rpc) {
   }
 }
 
+export function checkSession(job, signer, signal, ErrorType) {
+  signal?.throwIfAborted();
+  if (signer.address !== job.wallet) throw new ErrorType('WALLET_MISMATCH');
+  if (!(Date.parse(job.expiresAt) > Date.now())) throw new ErrorType('EXPIRED_JOB');
+}
+
 export async function run(
   job,
   scope,
@@ -76,7 +83,7 @@ export async function run(
   );
   if ((await approve(quote, approvedAccounts)) !== true)
     fail('APPROVAL_REQUIRED');
-  signal?.throwIfAborted();
+  checkSession(job, signer, signal, ErrorType);
   const used = new Set();
   let ready = false,
     refused = false,
@@ -94,12 +101,16 @@ export async function run(
       )
         fail('SIGNING_REFUSED');
       ready = false;
-      return signer.signTransactions(txs);
+      const signed = await signer.signTransactions(txs);
+      checkSession(job, signer, signal, ErrorType);
+      return signed;
     },
   };
   const fetcher = async (url, init) => {
     if (signal?.aborted || refused)
       return Response.json({ error: 'Stopped' }, { status: 403 });
+    if (url.startsWith(root + '/plans/') && url.endsWith('/submit'))
+      checkSession(job, signer, signal, ErrorType);
     const response = await fetch(url, {
       ...init,
       redirect: 'error',
