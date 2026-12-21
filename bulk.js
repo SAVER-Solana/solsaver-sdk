@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 // Public CLI sources at SAVER-Solana/solsaver-cli a51361f3e0f7c3840022d8ce72e3654ad7ecad70.
 // 1.2.0 adds read-only discovery. The four signing dependencies are byte-identical.
-const guarded = 'b84c01082e9ca34722765994bcdab3f494121bf4402b98b8f6bb599423da7ce5';
+const guarded = '827c4ed097568fd7b21e5ce3f590965d03b837336d6a6e7918013076775c74d0';
 const modern = '9c69837de31158bc8f783544270e1bbeb2afb37cc8eebb462d3cb1dd18b69e66';
 const scan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const hashes = {

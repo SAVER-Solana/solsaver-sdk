@@ -371,7 +371,7 @@ test('an authorized full cycle surfaces all modules while the quote stays token-
 });
 
 test('signing session refuses a switched wallet, expiry or cancellation', async () => {
-  const { checkSession } = await import('../bulk.js');
+  const { checkSession } = await import(new URL('bulk.js', import.meta.resolve('solsaver-sdk')));
   const job = { wallet, expiresAt: new Date(Date.now() + 60000).toISOString() };
   const signer = { address: wallet };
   const controller = new AbortController();
