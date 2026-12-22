@@ -58,6 +58,8 @@ export async function command(args) {
       'GRANT_SPENT',
       'KEY_REQUIRED',
       'SOURCE_CHANGED',
+      'VALIDATOR_NOT_RETIRED',
+      'UNSUPPORTED_VOTE_ACCOUNT',
       'DAILY_BUDGET',
       'NET_LIMIT',
       'NETWORK_LIMIT',

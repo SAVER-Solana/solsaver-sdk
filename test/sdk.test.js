@@ -351,15 +351,15 @@ test('a temporarily active or cached wallet is reviewed exactly once when it bec
     }
   }
 });
-test('all 40 modules have independent routes and incomplete coverage blocks every route', async (t) => {
+test('all 41 modules have independent routes and incomplete coverage blocks every route', async (t) => {
   const r = full();
   delete r.protocols.modules.sample;
-  assert.equal(expectedModules.length, 40);
+  assert.equal(expectedModules.length, 41);
   for (const m of Object.values(r.protocols.modules))
     m.findings = [{ kind: 'token', lamports: 100000 }];
   mock(t, () => r);
   const a = await scanFull(wallet);
-  assert.equal(a.routes.modules.length, 40);
+  assert.equal(a.routes.modules.length, 41);
   assert.equal(
     a.routes.modules.filter((m) => m.route === 'check-bulk-inventory').length,
     2,

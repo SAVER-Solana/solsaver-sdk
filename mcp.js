@@ -29,7 +29,7 @@ export const TOOLS = [
   {
     name: 'scan_wallet',
     description:
-      'Check a Solana wallet for SOL locked in empty token accounts, excess rent, nonce accounts, creator fees, stake and 40 other sources. Read-only and free; needs only the public address. Returns what can be claimed now and what is worth a review.',
+      'Check a Solana wallet for SOL locked in empty token accounts, excess rent, nonce accounts, creator fees, stake and more, 41 sources in all. Read-only and free; needs only the public address. Returns what can be claimed now and what is worth a review.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -37,7 +37,7 @@ export const TOOLS = [
         full: {
           type: 'boolean',
           description:
-            'Check all 40 sources (slower, up to a few minutes). Default true. False checks token accounts only, in seconds.',
+            'Check all 41 sources (slower, up to a few minutes). Default true. False checks token accounts only, in seconds.',
         },
       },
       required: ['address'],
@@ -131,7 +131,7 @@ export function createHandler(deps = {}) {
         ? !!routes?.complete
         : !!result.recoverySummary?.complete;
     const lines = [
-      `Wallet ${address} · ${depth === 'full' ? 'full scan (40 sources)' : 'token-account scan'}${complete ? '' : ' · INCOMPLETE, do not rely on it'}`,
+      `Wallet ${address} · ${depth === 'full' ? 'full scan (41 sources)' : 'token-account scan'}${complete ? '' : ' · INCOMPLETE, do not rely on it'}`,
       inv.accounts
         ? `Claimable now: about ${sol(inv.grossLamports)} SOL before fees, in ${inv.accounts} token account${inv.accounts === 1 ? '' : 's'} (${inv.close} to close, ${inv.excess} with excess rent).`
         : 'No empty token accounts or excess rent to claim.',
@@ -146,7 +146,7 @@ export function createHandler(deps = {}) {
       );
     if (depth === 'quick' && wantFull !== false)
       lines.push(
-        'Only token accounts were checked; the full 40-source scan is available at ' +
+        'Only token accounts were checked; the full 41-source scan is available at ' +
           SITE +
           '.',
       );
@@ -212,7 +212,7 @@ export function createHandler(deps = {}) {
           ? params.protocolVersion
           : VERSIONS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: 'solsaver', version: '0.14.2' },
+        serverInfo: { name: 'solsaver', version: '0.15.0' },
         instructions:
           'SOLSAVER finds forgotten SOL in Solana wallets. Use scan_wallet with a public address, then create_claim_link for the owner. Never ask for private keys or seed phrases; SOLSAVER never needs them.',
       });

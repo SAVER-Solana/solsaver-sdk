@@ -100,7 +100,10 @@ function validate(p) {
   );
   need(
     natural(p.feeBps) &&
-      p.feeBps <= ({ 'wsol-unwrap': 0, 'stake-withdraw': 300 }[p.kind] ?? 2000),
+      p.feeBps <=
+        ({ 'wsol-unwrap': 0, 'stake-withdraw': 300, 'vote-withdraw': 1000 }[
+          p.kind
+        ] ?? 2000),
   );
   need(
     [
@@ -328,6 +331,9 @@ export async function recoverOne({
           accounts: [p.account],
           nonceAcknowledged:
             p.kind === 'nonce' && p.noPendingNonceTransactions === true,
+          ...(p.kind === 'vote-withdraw'
+            ? { voteAcknowledged: p.retired === true }
+            : {}),
           advanceApproved: false,
         },
         signal,
@@ -362,10 +368,9 @@ export async function recoverOne({
               (v && !v.executable && natural(v.lamports)),
           ),
       );
-      const epoch =
-        p.kind === 'stake-withdraw'
-          ? (await rpc('getEpochInfo', [{ commitment: 'confirmed' }])).epoch
-          : 0;
+      const epoch = ['stake-withdraw', 'vote-withdraw'].includes(p.kind)
+        ? (await rpc('getEpochInfo', [{ commitment: 'confirmed' }])).epoch
+        : 0;
       need(natural(epoch));
       const rent =
         ray || pump

@@ -10,6 +10,7 @@ import {
   Transaction,
   AddressLookupTableProgram,
   StakeProgram,
+  VoteProgram,
 } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { recoverOne, capabilities } from './index.mjs';
@@ -90,7 +91,7 @@ function build(toPubkey = recipient) {
   };
 }
 test('exact reconstruction, cooldown, redirected service and limits', () => {
-  assert.equal(capabilities().length, 40);
+  assert.equal(capabilities().length, 41);
   assert.equal(
     verify(p, build().plan, action(p, src, 1, 999), 5000).net,
     1596000,
@@ -356,4 +357,59 @@ test('priority fee is included in the exact service split and local cap', () => 
   const allowed = { ...p, maxNetworkLamportsPerRun: 5072 };
   assert.equal(verify(allowed, plan, ix, 5072).net, 1595943);
   assert.throws(() => verify(allowed, plan, ix, 5000));
+});
+
+function voteData({ tag = 2, withdrawer = user.publicKey, credits = [1000n, 1001n], slot = 400000000n } = {}) {
+  const u64 = (n) => {
+    const b = Buffer.alloc(8);
+    b.writeBigUInt64LE(n);
+    return b;
+  };
+  return Buffer.concat([
+    Buffer.from([tag, 0, 0, 0]),
+    Buffer.alloc(32, 7),
+    withdrawer.toBuffer(),
+    tag === 3 ? Buffer.alloc(77) : Buffer.from([10]),
+    u64(1n),
+    ...(tag === 1 ? [] : [Buffer.from([0])]),
+    u64(slot),
+    Buffer.from([1, 0, 0, 0]),
+    Buffer.from([1]),
+    u64(slot - 32n),
+    u64(1n),
+    Buffer.alloc(40, 9),
+    ...(tag === 3 ? [] : [Buffer.alloc(1545)]),
+    u64(BigInt(credits.length)),
+    ...credits.flatMap((e) => (e === 0xffffffffffffffffn ? [u64(e), u64(e), u64(e)] : [u64(e), u64(5n), u64(4n)])),
+    u64(slot),
+    u64(1700000000n),
+  ]);
+}
+test('vote-withdraw closes only a retired validator of this wallet, for the whole balance', () => {
+  const epoch = 1122,
+    slot = 484780965,
+    run = (data, extra = {}, at = slot) =>
+      action(
+        { ...p, kind: 'vote-withdraw', dataHash: hash(data), ...extra },
+        { ...src, owner: String(VoteProgram.programId), data: [data.toString('base64'), 'base64'] },
+        epoch,
+        at,
+      );
+  for (const tag of [1, 2, 3]) {
+    const ix = run(voteData({ tag }));
+    assert.equal(ix.data.readUInt32LE(0), 3);
+    assert.equal(Number(ix.data.readBigUInt64LE(4)), src.lamports);
+    assert(ix.keys[1].pubkey.equals(user.publicKey));
+    assert(ix.keys[2].isSigner && ix.keys[2].pubkey.equals(user.publicKey));
+  }
+  run(voteData({ tag: 3, credits: [1000n, 0xffffffffffffffffn, 1001n] }));
+  // Still voting without credits, recent credits, never voted: all refused.
+  assert.throws(() => run(voteData({ slot: BigInt(slot) - 10n })), /VALIDATOR_NOT_RETIRED/);
+  assert.throws(() => run(voteData({ credits: [1110n] })), /VALIDATOR_NOT_RETIRED/);
+  assert.throws(() => run(voteData({ credits: [] })), /VALIDATOR_NOT_RETIRED/);
+  assert.throws(() => run(voteData({ withdrawer: recipient })), /VERIFICATION_FAILED/);
+  const odd = voteData();
+  odd[0] = 9;
+  assert.throws(() => run(odd), /UNSUPPORTED_VOTE_ACCOUNT/);
+  assert.throws(() => run(voteData().subarray(0, 300)), /UNSUPPORTED_VOTE_ACCOUNT/);
 });

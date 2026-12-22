@@ -5,6 +5,7 @@ import {
   ComputeBudgetProgram,
   SystemProgram,
   StakeProgram,
+  VoteProgram,
   AddressLookupTableProgram,
   TransactionInstruction,
 } from '@solana/web3.js';
@@ -15,6 +16,7 @@ export const sources = Object.freeze({
   'lut-close': 'lookup-table-authority',
   'buffer-close': 'program-buffers',
   'stake-withdraw': 'stake-withdraw-authority',
+  'vote-withdraw': 'vote-withdraw-authority',
   nonce: 'nonce-direct-authority',
   'wsol-unwrap': 'wrapped-sol',
 });
@@ -29,6 +31,59 @@ export function address(s) {
     'INVALID_ADDRESS',
   );
   return new PublicKey(s);
+}
+const U64_MAX = 0xffffffffffffffffn;
+/**
+ * Reads a vote account (state 1: 1.14.11, 2: v3, 3: v4). Any other layout is refused.
+ * Independent of the server: the operator decides for itself that a validator is retired.
+ */
+export function readVote(d) {
+  try {
+    const tag = d.readUInt32LE(0);
+    need([1, 2, 3].includes(tag), 'UNSUPPORTED_VOTE_ACCOUNT');
+    let at = 68,
+      pending = 0n,
+      lastVoteSlot = 0n,
+      lastCreditEpoch = null;
+    const seen = (slot) => {
+      if (slot !== U64_MAX && slot > lastVoteSlot) lastVoteSlot = slot;
+    };
+    const count = () => {
+      const n = d.readBigUInt64LE(at);
+      at += 8;
+      need(n <= 64n, 'UNSUPPORTED_VOTE_ACCOUNT');
+      return Number(n);
+    };
+    if (tag === 3) {
+      at += 68;
+      pending = d.readBigUInt64LE(at);
+      need(d[at + 8] <= 1, 'UNSUPPORTED_VOTE_ACCOUNT');
+      at += 9 + (d[at + 8] ? 48 : 0);
+    } else at += 1;
+    const size = tag === 1 ? 12 : 13;
+    for (let n = count(); n > 0; n--, at += size)
+      seen(d.readBigUInt64LE(at + size - 12));
+    need(d[at] <= 1, 'UNSUPPORTED_VOTE_ACCOUNT');
+    if (d[at]) seen(d.readBigUInt64LE(at + 1));
+    at += d[at] ? 9 : 1;
+    const voters = count();
+    at += voters * 40 + (tag === 3 ? 0 : 1545);
+    for (let n = count(); n > 0; n--, at += 24) {
+      const epoch = d.readBigUInt64LE(at);
+      // Accounts moved to v4 carry one marker entry with every field at the maximum.
+      if (epoch === U64_MAX) continue;
+      need(
+        lastCreditEpoch === null || epoch >= lastCreditEpoch,
+        'UNSUPPORTED_VOTE_ACCOUNT',
+      );
+      lastCreditEpoch = epoch;
+    }
+    need(at + 16 <= d.length, 'UNSUPPORTED_VOTE_ACCOUNT');
+    seen(d.readBigUInt64LE(at));
+    return { pending, lastVoteSlot, lastCreditEpoch };
+  } catch {
+    throw Error('UNSUPPORTED_VOTE_ACCOUNT');
+  }
 }
 export function action(p, info, epoch, slot) {
   const user = address(p.wallet),
@@ -93,6 +148,25 @@ export function action(p, info, epoch, slot) {
       stakePubkey: key,
       toPubkey: user,
       authorizedPubkey: user,
+      lamports: info.lamports,
+    }).instructions[0];
+  }
+  if (p.kind === 'vote-withdraw') {
+    need(owner.equals(VoteProgram.programId) && isUser(36));
+    const vote = readVote(d);
+    // No credits and no vote for 15 epochs, about a month. Closing is permanent, so a validator
+    // that still votes, or one that never voted and may be waiting for admission, is refused.
+    need(
+      vote.pending === 0n &&
+        vote.lastCreditEpoch !== null &&
+        vote.lastCreditEpoch + 15n <= BigInt(epoch) &&
+        vote.lastVoteSlot + 15n * 432000n <= BigInt(slot),
+      'VALIDATOR_NOT_RETIRED',
+    );
+    return VoteProgram.withdraw({
+      votePubkey: key,
+      toPubkey: user,
+      authorizedWithdrawerPubkey: user,
       lamports: info.lamports,
     }).instructions[0];
   }

@@ -182,6 +182,8 @@ async function request(
           ? { authorization: 'Bearer ' + integrationKey }
           : {}),
         ...(paged ? { 'x-solsaver-report': 'paged-nonces' } : {}),
+        // Names the sources this version knows beyond the first 40. The server leaves out others.
+        'x-solsaver-sources': 'vote-withdraw-authority',
       },
       body: body ? JSON.stringify(body) : undefined,
     });

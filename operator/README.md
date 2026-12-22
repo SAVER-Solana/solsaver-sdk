@@ -4,7 +4,7 @@ For bot-owned mainnet wallets. No live transaction has been qualified for this r
 
 ```sh
 npm pkg set overrides.jayson=5.1.0
-npm install --save-exact solsaver-sdk@0.14.2 @solana/web3.js@1.98.4 bs58@6.0.0
+npm install --save-exact solsaver-sdk@0.15.0 @solana/web3.js@1.98.4 bs58@6.0.0
 ```
 
  The public bulk threshold and signing scope are unchanged.
@@ -19,7 +19,7 @@ npm test --prefix operator
 node operator/cli.mjs coverage
 ```
 
-No key or network request is needed to print the map. The [40 modules](../modules.js) have the following limits. Availability also depends on the wallet, state, feature gates and current scan.
+No key or network request is needed to print the map. The [41 modules](../modules.js) have the following limits. Availability also depends on the wallet, state, feature gates and current scan.
 
 | Module | Authorization and action |
 | --- | --- |
@@ -27,6 +27,7 @@ No key or network request is needed to print the map. The [40 modules](../module
 | lookup-table-authority | lut-close after deactivation and cooldown |
 | program-buffers | buffer-close for a retired deploy buffer. Destroys the buffer contents |
 | stake-withdraw-authority | stake-withdraw for inactive, unlocked stake when both authorities match. Withdraws principal |
+| vote-withdraw-authority | vote-withdraw for a validator with no credits and no vote for 15 epochs. The wallet must be the withdraw authority. Pays the whole balance and closes the account permanently |
 | nonce-direct-authority | nonce only if also listed in history. Invalidates pending nonce transactions |
 | wrapped-sol | wsol-unwrap for standard undelegated native SPL accounts without separate close authority. Converts the whole balance. Zero service share |
 | stake-staker-authority, program-data | Inventory only |
@@ -73,7 +74,7 @@ Set SOLSAVER_RPC to your own independent HTTPS mainnet endpoint. Run `node opera
 }
 ```
 
-Use a fixed Unix expiry in milliseconds. Set retired to true only after retirement. Nonce requires an additional noPendingNonceTransactions boolean set to true after independently checking all signers and pending instructions. A public chain scan cannot establish this condition.
+Use a fixed Unix expiry in milliseconds. Set retired to true only after retirement. For vote-withdraw use feeBps 1000. Nonce requires an additional noPendingNonceTransactions boolean set to true after independently checking all signers and pending instructions. A public chain scan cannot establish this condition.
 
 Set SOLSAVER_INTEGRATION_KEY for approved full access, SOLSAVER_STATE_DIR to an absolute private persistent directory (0700) and SOLSAVER_BOT_ADAPTER to an absolute trusted local .mjs file. Never load a remote or customer-supplied adapter. It exports withIdleWallet(run) using your trading system's real exclusive lock. Await run with an array of independently approved { account, kind } pairs inside the lock, or skip when active. See the [lease example](../tools/QUICKSTART.md). For live operation also export a local Kit signer. Keep trading disabled for retired addresses and for any unresolved submission.
 

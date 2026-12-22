@@ -5,6 +5,7 @@ export const expectedModules = Object.freeze([
   'nonce-direct-authority',
   'stake-withdraw-authority',
   'stake-staker-authority',
+  'vote-withdraw-authority',
   'lookup-table-authority',
   'program-buffers',
   'program-data',

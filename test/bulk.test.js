@@ -352,7 +352,7 @@ test('an authorized full cycle surfaces all modules while the quote stays token-
     withIdleWallet: (run) => run([{ account, kind: 'token' }]),
     onCoverage(routes) {
       observations++;
-      assert.equal(routes.modules.length, observations === 3 ? 41 : 40);
+      assert.equal(routes.modules.length, observations === 3 ? 42 : 41);
       if (observations === 3)
         assert.equal(routes.modules.at(-1).route, 'unsupported');
       assert(routes.ownerReview);
