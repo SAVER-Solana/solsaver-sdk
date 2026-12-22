@@ -21,10 +21,18 @@ Save as `scan.mjs` and run `node scan.mjs PUBLIC_ADDRESS`.
 ```js
 import { scan } from 'solsaver-sdk'
 
-const report = await scan(process.argv[2])
-console.log(report.recoverySummary)
-if (!report.complete) process.exitCode = 2
+try {
+  const report = await scan(process.argv[2])
+  console.log(report.recoverySummary)
+  if (!report.complete) process.exitCode = 2
+} catch (error) {
+  // e.g. SOLSAVER INVALID_ADDRESS: pass a public base58 Solana address
+  console.error(error.message)
+  process.exitCode = 1
+}
 ```
+
+Every error is a `SolsaverError` with a stable `code` to branch on; the message adds a plain next step for the common ones.
 
 Example output for one empty token account (illustrative, before fees):
 

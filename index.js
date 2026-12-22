@@ -11,9 +11,29 @@ const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const isId = (value) =>
   typeof value === 'string' && /^[0-9a-f]{48}$/.test(value);
 
+// One plain next step for the codes a developer meets first. `code` stays the stable contract.
+const HINTS = {
+  INVALID_ADDRESS: 'pass a public base58 Solana address',
+  NETWORK_ERROR: 'solsaver.site could not be reached; retry with backoff',
+  RATE_LIMITED: 'wait retryAfterMs, then retry',
+  SCAN_BUDGET: 'daily scan capacity reached; retry after 00:00 UTC',
+  SCAN_REQUEST_LIMIT: 'too many scans from this client; slow down',
+  TURNSTILE_REQUIRED:
+    'a full scan needs a human check; pass onHumanCheck or an integrationKey',
+  INTEGRATION_DENIED: 'the integration key is unknown or revoked',
+  BULK_NOT_AVAILABLE: 'bulk claims are closed; offer createReviewLink()',
+  BELOW_BULK_THRESHOLD: 'too few accounts for bulk; offer createReviewLink()',
+  FEE_LIMIT: 'the service rate is above your maxFeeBps; nothing was signed',
+  BELOW_MINIMUM: 'the estimate is below your minimum; nothing was signed',
+};
 export class SolsaverError extends Error {
   constructor(code, status, retryAfterMs) {
-    super('SOLSAVER ' + code + (status ? ' (HTTP ' + status + ')' : ''));
+    super(
+      'SOLSAVER ' +
+        code +
+        (status ? ' (HTTP ' + status + ')' : '') +
+        (HINTS[code] ? ': ' + HINTS[code] : ''),
+    );
     this.name = 'SolsaverError';
     this.code = code;
     this.status = status;

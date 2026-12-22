@@ -4,7 +4,7 @@ For bot-owned mainnet wallets. No live transaction has been qualified for this r
 
 ```sh
 npm pkg set overrides.jayson=5.1.0
-npm install --save-exact solsaver-sdk@0.13.0 @solana/web3.js@1.98.4 bs58@6.0.0
+npm install --save-exact solsaver-sdk@0.13.1 @solana/web3.js@1.98.4 bs58@6.0.0
 ```
 
  The public bulk threshold and signing scope are unchanged.

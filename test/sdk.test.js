@@ -138,7 +138,7 @@ test('HTTP errors do not leak response bodies or retry', async (t) => {
   await assert.rejects(scan(wallet), {
     code: 'RATE_LIMITED',
     status: 429,
-    message: 'SOLSAVER RATE_LIMITED (HTTP 429)',
+    message: 'SOLSAVER RATE_LIMITED (HTTP 429): wait retryAfterMs, then retry',
   });
   assert.equal(f.mock.callCount(), 1);
 });
