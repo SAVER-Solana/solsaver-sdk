@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.SAVER-Solana/solsaver",
+  "title": "SOLSAVER",
+  "description": "Find forgotten SOL in Solana wallets across 40 sources and give the owner a claim link.",
+  "version": "0.14.1",
+  "websiteUrl": "https://solsaver.site/developer#mcp",
+  "repository": {
+    "url": "https://github.com/SAVER-Solana/solsaver-sdk",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "solsaver-sdk",
+      "version": "0.14.1",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "SOLSAVER_INTEGRATION_KEY",
+          "description": "Optional partner key from solsaver.site/partners; attributes claims so you earn 25% of the service fee.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

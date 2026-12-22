@@ -7,7 +7,7 @@ name: Publish
 on:
   push:
     branches: [main]
-    paths: ['package.json', '.github/workflows/publish.yml']
+    paths: ['package.json', 'server.json', '.github/workflows/publish.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,11 +37,29 @@ jobs:
       - run: npm install --prefix "$RUNNER_TEMP/check" --ignore-scripts --no-audit --no-fund typescript@5.9.3
       - run: node test/verify-package.mjs "$RUNNER_TEMP/check/node_modules/.bin/tsc"
       - run: node --test tools/*.test.mjs
+      - name: server.json matches package.json
+        run: |
+          node -e "const p=require('./package.json'),s=require('./server.json');if(s.name!==p.mcpName||s.version!==p.version||s.packages[0].version!==p.version)process.exit(1)"
       - name: Publish unless this version is already on npm
+        id: npm
         run: |
           version=$(node -p "require('./package.json').version")
           if npm view "solsaver-sdk@$version" version >/dev/null 2>&1; then
             echo "solsaver-sdk@$version is already published."
           else
             npm publish --provenance --access public
+            echo "published=true" >> "$GITHUB_OUTPUT"
           fi
+      # Lists the MCP server in the official MCP Registry (registry.modelcontextprotocol.io) with
+      # GitHub OIDC: no secret. Only after a new npm version, which the registry checks for mcpName.
+      - name: Publish to the MCP Registry
+        if: steps.npm.outputs.published == 'true'
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher login github-oidc
+          # npm can take a few minutes to serve a new version.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            ./mcp-publisher publish && exit 0
+            sleep 30
+          done
+          exit 1
