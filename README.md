@@ -34,6 +34,10 @@ try {
 
 Every error is a `SolsaverError` with a stable `code` to branch on; the message adds a plain next step for the common ones.
 
+**Only cleaning your own bot wallet?** You do not need the SDK. One [CLI](https://solsaver.site/bots) command scans and claims on its own: `node solsaver-cli.cjs claim --keypair bot.json --yes --every 6h --min-net-sol 0.01`.
+
+**Building for other people's wallets?** Scan with the SDK and send owners a private review link (`await report.createReviewLink({ attribute: true })` with your key). Through the [partner program](https://solsaver.site/partners) you earn 25% of SOLSAVER's service fee on their claims.
+
 Example output for one empty token account (illustrative, before fees):
 
 ```json
@@ -147,9 +151,9 @@ for await (const event of monitor(process.argv.slice(2), {
 
 This estimate covers quick inventory only. A review signal never authorizes signing. Treat partial, stale or failed results as unknown. For changing deep findings, inspect the underlying event separately. Run at most three new scans per minute under the default public service limit. Stop on quota errors.
 
-[Partner pilot](https://solsaver.site/partners) · [Button builder](https://solsaver.site/embed) · [Operator tools](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/tools)
+[Partner program · 25%](https://solsaver.site/partners) · [Button builder](https://solsaver.site/embed) · [Operator tools](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/tools)
 
-For a consenting owner, call `report.createReviewLink({ attribute: true })` after a keyed scan. This sends the integration key to the first-party handoff endpoint and associates the private handoff with that integration. The key stays out of URLs. On consumption, the browser uses a one-hour first-party attribution cookie. Default links omit the key. Deliver links privately. Pilot attribution does not create any right to payment. Trial keys support quick scans only. Read `GET /api/sdk/usage` on solsaver.site using Bearer authorization before scheduling.
+For a consenting owner, call `report.createReviewLink({ attribute: true })` after a keyed scan. This sends the integration key to the first-party handoff endpoint and associates the private handoff with that integration. The key stays out of URLs. On consumption, the browser uses a one-hour first-party attribution cookie. Default links omit the key. Deliver links privately. With a self-service key from the [partner program](https://solsaver.site/partners), you earn 25% of the SOLSAVER service fee on finalized SOL claims made through your key or links, paid in SOL to the payout wallet you set there. Claims of your own payout wallet earn nothing. Trial keys support quick scans only. Read `GET /api/sdk/usage` on solsaver.site using Bearer authorization before scheduling.
 
 ## Check available requests
 

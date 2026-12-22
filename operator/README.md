@@ -1,10 +1,10 @@
 # SOLSAVER • Single-use operator
 
-For bot-owned mainnet wallets. No live transaction has been qualified for this release. Use offline tests and preview before considering execution. CLI 1.3.0 bundles the operator. Replace `node operator/cli.mjs` below with `node solsaver-cli.cjs operator`. For SDK 0.12.0 and later, install these optional peers in a dedicated project and review the lockfile.
+For bot-owned mainnet wallets. No live transaction has been qualified for this release. Use offline tests and preview before considering execution. The CLI release bundles the operator. Replace `node operator/cli.mjs` below with `node solsaver-cli.cjs operator`. For SDK 0.12.0 and later, install these optional peers in a dedicated project and review the lockfile.
 
 ```sh
 npm pkg set overrides.jayson=5.1.0
-npm install --save-exact solsaver-sdk@0.13.1 @solana/web3.js@1.98.4 bs58@6.0.0
+npm install --save-exact solsaver-sdk@0.13.2 @solana/web3.js@1.98.4 bs58@6.0.0
 ```
 
  The public bulk threshold and signing scope are unchanged.
