@@ -44,6 +44,20 @@ Example output for one empty token account (illustrative, before fees):
 {"complete":true,"bulkCandidateAccounts":1,"bulkGrossLamports":"2039280","protocolRows":0,"historyRows":null,"quoteRequired":true}
 ```
 
+## AI assistants (MCP)
+
+SOLSAVER runs as an MCP server, so Claude, Cursor and other MCP clients can check a wallet and give the owner a claim link. Read-only: it never asks for a key and cannot sign or send.
+
+```json
+{
+  "mcpServers": {
+    "solsaver": { "command": "npx", "args": ["-y", "-p", "solsaver-sdk@latest", "solsaver-mcp"] }
+  }
+}
+```
+
+Tools: `scan_wallet` (40 sources, or token accounts only with `full: false`) and `create_claim_link` (a private link where the owner reviews the fees and claims in their own wallet). Set `SOLSAVER_INTEGRATION_KEY` in the server's `env` to attribute claims to your [partner account](https://solsaver.site/partners) and earn 25% of the service fee.
+
 ## Pick a scan
 
 | Method | What it requests | When to use it |
