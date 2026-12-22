@@ -212,7 +212,7 @@ export function createHandler(deps = {}) {
           ? params.protocolVersion
           : VERSIONS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: 'solsaver', version: '0.14.1' },
+        serverInfo: { name: 'solsaver', version: '0.14.2' },
         instructions:
           'SOLSAVER finds forgotten SOL in Solana wallets. Use scan_wallet with a public address, then create_claim_link for the owner. Never ask for private keys or seed phrases; SOLSAVER never needs them.',
       });

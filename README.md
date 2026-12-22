@@ -48,6 +48,10 @@ Example output for one empty token account (illustrative, before fees):
 
 SOLSAVER runs as an MCP server, so Claude, Cursor and other MCP clients can check a wallet and give the owner a claim link. Read-only: it never asks for a key and cannot sign or send.
 
+**No install:** add `https://solsaver.site/mcp` as a custom connector (Streamable HTTP, no sign-in). It checks token accounts; the owner starts the full 40-source scan from the claim link.
+
+**Local**, with the full 40-source scan inside the assistant:
+
 ```json
 {
   "mcpServers": {

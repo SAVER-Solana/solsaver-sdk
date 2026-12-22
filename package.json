@@ -1,6 +1,6 @@
 {
   "name": "solsaver-sdk",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "mcpName": "io.github.SAVER-Solana/solsaver",
   "description": "Solana recovery SDK and MCP server for trading bots, apps and AI agents. Scan 40 modules, monitor wallets and automate verified local bulk recovery.",
   "type": "module",
