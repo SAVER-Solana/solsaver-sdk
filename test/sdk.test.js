@@ -412,7 +412,11 @@ test('withdrawable stake is reported apart from the token total', () => {
       'stake-withdraw-authority': {
         status: 'complete',
         findings: [
-          { account: 'a', lamports: 5000, withdrawable: true },
+          {
+            account: 'So11111111111111111111111111111111111111112',
+            lamports: 5000,
+            withdrawable: true,
+          },
           {
             account: 'b',
             lamports: 9000,
@@ -429,6 +433,14 @@ test('withdrawable stake is reported apart from the token total', () => {
     [s.stakeChecked, s.stakeAccounts, s.stakeLamports, s.grossLamports],
     [true, 2, 5070n, 133n],
   );
+  // Only deactivated stake is a whole-account claim; tips in active stake are not.
+  assert.deepEqual(s.claims, [
+    {
+      kind: 'stake-withdraw',
+      account: 'So11111111111111111111111111111111111111112',
+      lamports: 5000n,
+    },
+  ]);
   r.protocols.modules['stake-withdraw-authority'].findings[1].excessLamports = 9001;
   assert.throws(() => summarize(r), SolsaverError);
 });

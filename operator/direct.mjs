@@ -1,0 +1,291 @@
+// Claims SOL outside token accounts for a wallet whose key is on this computer: deactivated stake
+// today. The server proposes each transaction; this file rebuilds it from the chain on the
+// caller's own RPC, checks every byte, the recipient and the rate, simulates it and only then
+// signs. One account per transaction. Nothing is signed when a check fails.
+import { Transaction } from '@solana/web3.js';
+import bs58 from 'bs58';
+import { action, verify, hash, need, natural, address } from './verify.mjs';
+import { scanHandles } from '../routes.js';
+import { validRpc } from '../bulk.js';
+
+const MAINNET = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
+/** The highest service rate each kind may carry, whatever the server proposes. */
+export const DIRECT_KINDS = Object.freeze({ 'stake-withdraw': 300 });
+/** Refusals that mean the proposed transaction was wrong: never retried, the run stops. */
+export const SECURITY_CODES = Object.freeze([
+  'VERIFICATION_FAILED',
+  'MESSAGE_CHANGED',
+  'SIMULATION_MISMATCH',
+  'SIGNATURE_MISMATCH',
+  'NET_LIMIT',
+  'NETWORK_LIMIT',
+  'FEE_LIMIT',
+  'RECEIPT_MISMATCH',
+]);
+const isId = (s) => typeof s === 'string' && /^[a-f0-9]{48}$/.test(s);
+
+function http(base, fetcher, signal) {
+  return async (path, data) => {
+    const r = await fetcher(base + path, {
+      method: data ? 'POST' : 'GET',
+      headers: { 'content-type': 'application/json' },
+      body: data ? JSON.stringify(data) : undefined,
+      redirect: 'error',
+      signal: AbortSignal.any([
+        AbortSignal.timeout(20000),
+        ...(signal ? [signal] : []),
+      ]),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok)
+      throw Object.assign(Error(String(body?.error || 'HTTP ' + r.status)), {
+        status: r.status,
+      });
+    return body;
+  };
+}
+function chain(url, fetcher, signal) {
+  need(validRpc(url), 'INVALID_RPC');
+  return async (method, params = []) => {
+    const r = await http(
+      url,
+      fetcher,
+      signal,
+    )('', {
+      jsonrpc: '2.0',
+      id: 1,
+      method,
+      params,
+    });
+    need(!r.error && 'result' in r, 'RPC_FAILED');
+    return r.result;
+  };
+}
+
+/**
+ * @param {{
+ *   report: any, signer: any, rpc: string, serviceWallet: string, maxFeeBps: number,
+ *   kinds?: string[], site?: string, signal?: AbortSignal, fetcher?: typeof fetch,
+ *   wait?: (ms: number) => Promise<void>, onStep?: (row: any) => void
+ * }} options
+ */
+export async function claimDirect({
+  report,
+  signer,
+  rpc: rpcUrl,
+  serviceWallet,
+  maxFeeBps,
+  kinds = Object.keys(DIRECT_KINDS),
+  site = 'https://solsaver.site',
+  signal,
+  fetcher = fetch,
+  wait = (ms) => new Promise((r) => setTimeout(r, ms)),
+  onStep = () => {},
+}) {
+  const scan = scanHandles.get(report);
+  need(isId(scan), 'SCAN_REQUIRED');
+  const wallet = address(report.wallet).toBase58();
+  need(signer?.address === wallet, 'WRONG_KEYPAIR');
+  need(
+    address(serviceWallet).toBase58() === serviceWallet &&
+      serviceWallet !== wallet,
+    'VERIFICATION_FAILED',
+  );
+  need(natural(maxFeeBps) && maxFeeBps <= 10000, 'FEE_LIMIT');
+  const api = http(
+      site.replace(/\/$/, '') + '/api/scans/' + scan,
+      fetcher,
+      signal,
+    ),
+    rpc = chain(rpcUrl, fetcher, signal);
+  need((await rpc('getGenesisHash')) === MAINNET, 'WRONG_CHAIN');
+  const rows = [];
+  for (const claim of report.claims ?? []) {
+    if (!kinds.includes(claim.kind) || !Object.hasOwn(DIRECT_KINDS, claim.kind))
+      continue;
+    signal?.throwIfAborted();
+    try {
+      const row = await one(claim);
+      rows.push(row);
+      onStep(row);
+    } catch (error) {
+      const code = /** @type {Error} */ (error).message;
+      if (SECURITY_CODES.includes(code)) throw error;
+      const row = {
+        kind: claim.kind,
+        account: claim.account,
+        state: 'skipped',
+        reason: code,
+      };
+      rows.push(row);
+      onStep(row);
+    }
+  }
+  return rows;
+
+  async function one({ kind, account }) {
+    const cap = Math.min(maxFeeBps, DIRECT_KINDS[kind]);
+    const plan = await api('/plans', {
+      kind,
+      accounts: [account],
+      advanceApproved: false,
+    });
+    need(
+      isId(plan.id) &&
+        natural(plan.expiresAt) &&
+        plan.transactionVersion !== 1 &&
+        typeof plan.transaction === 'string' &&
+        plan.transaction.length <= 1644,
+      'VERIFICATION_FAILED',
+    );
+    need(natural(plan.serviceFeeBps) && plan.serviceFeeBps <= cap, 'FEE_LIMIT');
+    const keys = [wallet, serviceWallet, account];
+    const { context, value: before } = await rpc('getMultipleAccounts', [
+      keys,
+      { encoding: 'base64', commitment: 'confirmed' },
+    ]);
+    need(natural(context?.slot) && before?.length === 3, 'RPC_FAILED');
+    need(
+      before.every((v) => v && !v.executable && natural(v.lamports)),
+      'ACCOUNT_CHANGED',
+    );
+    const info = before[2],
+      data = Buffer.from(info.data[0], 'base64');
+    // Stake this path leaves to the site: another stake authority or a lockup on record.
+    // These are ordinary cases, not a wrong proposal, so the account is skipped.
+    need(
+      info.owner !== 'Stake11111111111111111111111111111111111111' ||
+        data.length !== 200 ||
+        (data.subarray(12, 44).equals(address(wallet).toBuffer()) &&
+          data.readBigInt64LE(76) === 0n &&
+          data.readBigUInt64LE(84) === 0n),
+      'REVIEW_ON_SITE',
+    );
+    const { epoch } = await rpc('getEpochInfo', [{ commitment: 'confirmed' }]);
+    need(natural(epoch), 'RPC_FAILED');
+    const p = {
+      kind,
+      wallet,
+      serviceWallet,
+      account,
+      dataHash: hash(data),
+      grossLamports: info.lamports,
+      feeBps: plan.serviceFeeBps,
+      minNetLamports: 1,
+      maxServiceLamports: Number(
+        (BigInt(info.lamports) * BigInt(plan.serviceFeeBps)) / 10000n,
+      ),
+      maxNetworkLamportsPerRun: 100000,
+    };
+    // Rebuilt from the account as this RPC sees it: the server's proposal must match it exactly.
+    const ix = action(p, info, epoch, context.slot);
+    const message = Transaction.from(Buffer.from(plan.transaction, 'base64'))
+      .serializeMessage()
+      .toString('base64');
+    const fee = (
+      await rpc('getFeeForMessage', [message, { commitment: 'confirmed' }])
+    ).value;
+    const { tx, net, service } = verify(p, plan, ix, fee);
+    // Other payments can reach either wallet between the two reads, so a mismatch is read again.
+    let matches = false;
+    for (let n = 0; n < 3 && !matches; n++) {
+      if (n) await wait(1000);
+      const { value: now } = await rpc('getMultipleAccounts', [
+        keys,
+        { encoding: 'base64', commitment: 'confirmed' },
+      ]);
+      const { value: sim } = await rpc('simulateTransaction', [
+        plan.transaction,
+        {
+          encoding: 'base64',
+          sigVerify: false,
+          commitment: 'confirmed',
+          minContextSlot: context.slot,
+          accounts: { encoding: 'base64', addresses: keys },
+        },
+      ]);
+      matches =
+        natural(now?.[0]?.lamports) &&
+        natural(now?.[1]?.lamports) &&
+        sim?.err === null &&
+        sim.accounts?.length === 3 &&
+        sim.accounts[0]?.lamports === now[0].lamports + net &&
+        sim.accounts[1]?.lamports === now[1].lamports + service &&
+        (sim.accounts[2] === null || sim.accounts[2].lamports === 0);
+    }
+    need(matches, 'SIMULATION_MISMATCH');
+    need(Date.now() < plan.expiresAt, 'PLAN_EXPIRED');
+    const bytes = tx.serializeMessage();
+    const [dict] = await signer.signTransactions([
+      {
+        messageBytes: new Uint8Array(bytes),
+        signatures: { [wallet]: null },
+      },
+    ]);
+    tx.addSignature(address(wallet), Buffer.from(dict[wallet]));
+    need(
+      tx.verifySignatures() && tx.serializeMessage().equals(bytes),
+      'SIGNATURE_MISMATCH',
+    );
+    const signature = bs58.encode(tx.signature);
+    const base = { kind, account, signature, networkLamports: fee };
+    const mismatch = () =>
+      Object.assign(Error('RECEIPT_MISMATCH'), { signature });
+    // From here the signed transaction may be on its way. Whatever goes wrong, the row carries its
+    // signature and never claims that nothing happened.
+    let status;
+    try {
+      status = await api('/plans/' + plan.id + '/submit', {
+        transaction: tx.serialize().toString('base64'),
+      });
+      if (status.signature !== signature) throw mismatch();
+      for (
+        let n = 0;
+        !(status.status === 'finalized' && status.settlement) &&
+        !['failed', 'rejected'].includes(status.status) &&
+        n < 60;
+        n++
+      ) {
+        await wait(2000);
+        status = await api('/plans/' + plan.id + '/status');
+      }
+    } catch (error) {
+      if (/** @type {Error} */ (error).message === 'RECEIPT_MISMATCH')
+        throw error;
+      return {
+        ...base,
+        state: 'pending',
+        reason: /** @type {Error} */ (error).message,
+      };
+    }
+    if (['failed', 'rejected'].includes(status.status))
+      return {
+        ...base,
+        state: 'failed',
+        reason: status.error || status.status,
+      };
+    if (status.status !== 'finalized' || !status.settlement)
+      return { ...base, state: 'pending' };
+    if (status.settlement.matched !== true) throw mismatch();
+    // Finality from the caller's own RPC, which can be a little behind the server's.
+    for (let n = 0; n < 15; n++) {
+      if (n) await wait(2000);
+      const own = await rpc('getSignatureStatuses', [
+        [signature],
+        { searchTransactionHistory: true },
+      ]).then(
+        (v) => v?.value?.[0],
+        () => null,
+      );
+      if (own?.err) throw mismatch();
+      if (own?.confirmationStatus === 'finalized')
+        return {
+          ...base,
+          state: 'settled',
+          netLamports: net,
+          serviceLamports: service,
+        };
+    }
+    return { ...base, state: 'pending' };
+  }
+}

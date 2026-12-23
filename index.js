@@ -127,6 +127,7 @@ export function summarize(report) {
   const stake = modules['stake-withdraw-authority'];
   let stakeLamports = 0n,
     stakeAccounts = 0;
+  const claims = [];
   for (const f of stake?.findings ?? []) {
     if (f.withdrawable !== true && f.excessLamports == null) continue;
     const amount = money(
@@ -135,6 +136,15 @@ export function summarize(report) {
     check(amount <= money(f.lamports));
     stakeLamports += amount;
     if (amount > 0n) stakeAccounts++;
+    // Deactivated stake is withdrawn whole by claimDirect from 'solsaver-sdk/direct'.
+    if (f.withdrawable === true && amount > 0n)
+      claims.push(
+        Object.freeze({
+          kind: 'stake-withdraw',
+          account: address(f.account),
+          lamports: amount,
+        }),
+      );
   }
   const warnings = [...(q.warnings ?? []), ...(q.excessWarnings ?? [])];
   check(warnings.every((w) => typeof w === 'string'));
@@ -155,6 +165,7 @@ export function summarize(report) {
     stakeChecked: stake?.status === 'complete',
     stakeAccounts,
     stakeLamports,
+    claims: Object.freeze(claims),
     deepStatus: report.deepStatus,
     protocols: Object.entries(modules).map(([name, m]) => ({
       name,
@@ -290,11 +301,13 @@ export async function scan(wallet, options = {}) {
       id = report.id;
       if (['complete', 'partial'].includes(report.quickStatus)) {
         const summary = summarize({ ...report, reused });
-        return {
+        const result = {
           ...summary,
           createReviewLink: reviewLink(id, integrationKey),
           ...bulkActions(report, summary.complete, integrationKey),
         };
+        scanHandles.set(result, id);
+        return result;
       }
       if (['failed', 'interrupted'].includes(report.quickStatus))
         throw new SolsaverError('SCAN_FAILED');

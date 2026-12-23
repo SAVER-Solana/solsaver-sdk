@@ -1,6 +1,6 @@
 {
   "name": "solsaver-sdk",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "mcpName": "io.github.SAVER-Solana/solsaver",
   "description": "Solana recovery SDK and MCP server for trading bots, apps and AI agents. Scan 41 modules, monitor wallets and automate verified local bulk recovery.",
   "type": "module",
@@ -13,7 +13,8 @@
     },
     "./operator": "./operator/index.mjs",
     "./operator/cli": "./operator/cli.mjs",
-    "./mcp": "./mcp.js"
+    "./mcp": "./mcp.js",
+    "./direct": "./operator/direct.mjs"
   },
   "files": [
     "index.js",
@@ -30,6 +31,7 @@
     "operator/cli.mjs",
     "operator/verify.mjs",
     "operator/creator.mjs",
+    "operator/direct.mjs",
     "operator/README.md",
     "server.json"
   ],

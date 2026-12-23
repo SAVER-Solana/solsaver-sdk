@@ -16,6 +16,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+      - run: npm ci --prefix operator --ignore-scripts --no-audit --no-fund && npm test --prefix operator
       - run: npm install --prefix "$RUNNER_TEMP/check" --ignore-scripts --no-audit --no-fund typescript@5.9.3
       - run: node test/verify-package.mjs "$RUNNER_TEMP/check/node_modules/.bin/tsc"
       - run: node --test tools/*.test.mjs

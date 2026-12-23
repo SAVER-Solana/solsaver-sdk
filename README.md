@@ -411,6 +411,27 @@ if (result.stakeChecked)
 
 The SDK sends the public address to solsaver.site. Quick scans check SPL Token and Token-2022 inventory, and stake the wallet can withdraw: deactivated and never taken out, or SOL above an active delegation. Stake is reported in `stakeLamports`, apart from `grossLamports`, because bulk claims cover token accounts only. The owner withdraws it with a wallet app through a review link. When `stakeChecked` is false, the amount is unknown, not zero. The service can reuse a recent report. Inspect `scannedAt` and `reused` before alerting. A partial scan may miss funds. The estimate excludes ordinary wallet SOL, network costs, service fees and protocol positions. Values are bigint in lamports (1 SOL = 1,000,000,000 lamports). Convert them to decimal strings for JSON.
 
+## Withdraw deactivated stake from a key on this computer
+
+The quick scan lists stake the wallet deactivated and never withdrew in `claims`. When the wallet's key is on the same computer, `claimDirect` withdraws it, one transaction per stake account. SOLSAVER proposes each transaction. Your machine rebuilds it from the stake account as your own RPC sees it, checks every byte, the recipient and the rate, simulates it and only then signs. Any mismatch stops the run without signing. Finality is checked on your RPC too.
+
+```js
+import { scan } from 'solsaver-sdk'
+import { claimDirect } from 'solsaver-sdk/direct'
+
+const result = await scan(signer.address)
+const rows = await claimDirect({
+  report: result,
+  signer, // a @solana/kit KeyPairSigner for the scanned wallet
+  rpc: 'https://your-own-rpc.example',
+  serviceWallet, // the recipient from the signed authorization, checked independently
+  maxFeeBps: 300,
+})
+for (const row of rows) console.log(row.state, row.account, row.netLamports)
+```
+
+Stake withdrawal carries the 3% stake rate. The wallet needs a little SOL for the network fee. Rows end as `settled`, `pending` (check again later), `failed` or `skipped` (the account changed after the scan). The CLI does all of this in `claim --keypair`.
+
 ## Let the owner review a finding
 
 In a private, authenticated server route, after an explicit request from the owner, call this on the scan result.

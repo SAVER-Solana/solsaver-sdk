@@ -22,6 +22,8 @@ export interface Summary {
   stakeAccounts: number;
   /** Withdrawable stake before fees. Not part of grossLamports or bulk claims. */
   stakeLamports: bigint;
+  /** Accounts that claimDirect from 'solsaver-sdk/direct' can withdraw, one checked transaction each. */
+  claims: readonly { kind: 'stake-withdraw'; account: string; lamports: bigint }[];
   deepStatus?: string;
   protocols: { name: string; status: string; findings: number }[];
 }
