@@ -399,3 +399,36 @@ test('unrecognized modules stay unsupported and cannot add money to inventory', 
   );
   assert.equal(r.bulkInventory.grossLamports, 133n);
 });
+
+test('withdrawable stake is reported apart from the token total', () => {
+  const none = summarize(report());
+  assert.deepEqual(
+    [none.stakeChecked, none.stakeAccounts, none.stakeLamports],
+    [false, 0, 0n],
+  );
+  const r = report();
+  r.protocols = {
+    modules: {
+      'stake-withdraw-authority': {
+        status: 'complete',
+        findings: [
+          { account: 'a', lamports: 5000, withdrawable: true },
+          {
+            account: 'b',
+            lamports: 9000,
+            withdrawable: false,
+            excessLamports: 70,
+          },
+          { account: 'c', lamports: 8000, withdrawable: false },
+        ],
+      },
+    },
+  };
+  const s = summarize(r);
+  assert.deepEqual(
+    [s.stakeChecked, s.stakeAccounts, s.stakeLamports, s.grossLamports],
+    [true, 2, 5070n, 133n],
+  );
+  r.protocols.modules['stake-withdraw-authority'].findings[1].excessLamports = 9001;
+  assert.throws(() => summarize(r), SolsaverError);
+});

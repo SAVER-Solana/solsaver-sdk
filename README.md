@@ -405,9 +405,11 @@ if (!result.complete) console.warn('Partial coverage', result.warnings)
 console.log('Empty accounts:', result.emptyAccounts)
 console.log('Accounts with excess rent:', result.excessAccounts)
 console.log('Estimated gross lamports:', result.grossLamports.toString())
+if (result.stakeChecked)
+  console.log('Withdrawable stake lamports:', result.stakeLamports.toString())
 ```
 
-The SDK sends the public address to solsaver.site. Quick scans check SPL Token and Token-2022 inventory. The service can reuse a recent report. Inspect `scannedAt` and `reused` before alerting. A partial scan may miss funds. The estimate excludes ordinary wallet SOL, network costs, service fees and protocol positions. Values are bigint in lamports (1 SOL = 1,000,000,000 lamports). Convert them to decimal strings for JSON.
+The SDK sends the public address to solsaver.site. Quick scans check SPL Token and Token-2022 inventory, and stake the wallet can withdraw: deactivated and never taken out, or SOL above an active delegation. Stake is reported in `stakeLamports`, apart from `grossLamports`, because bulk claims cover token accounts only. The owner withdraws it with a wallet app through a review link. When `stakeChecked` is false, the amount is unknown, not zero. The service can reuse a recent report. Inspect `scannedAt` and `reused` before alerting. A partial scan may miss funds. The estimate excludes ordinary wallet SOL, network costs, service fees and protocol positions. Values are bigint in lamports (1 SOL = 1,000,000,000 lamports). Convert them to decimal strings for JSON.
 
 ## Let the owner review a finding
 

@@ -136,6 +136,11 @@ export function createHandler(deps = {}) {
         ? `Claimable now: about ${sol(inv.grossLamports)} SOL before fees, in ${inv.accounts} token account${inv.accounts === 1 ? '' : 's'} (${inv.close} to close, ${inv.excess} with excess rent).`
         : 'No empty token accounts or excess rent to claim.',
     ];
+    const stakes = result.stakeAccounts ?? 0;
+    if (stakes)
+      lines.push(
+        `Stake that can be withdrawn: about ${sol(result.stakeLamports)} SOL before fees, in ${stakes} stake account${stakes === 1 ? '' : 's'} (3% service fee).`,
+      );
     if (review.length || nonces)
       lines.push(
         'Worth a review (may or may not pay out): ' +
@@ -146,11 +151,14 @@ export function createHandler(deps = {}) {
       );
     if (depth === 'quick' && wantFull !== false)
       lines.push(
-        'Only token accounts were checked; the full 41-source scan is available at ' +
+        (result.stakeChecked
+          ? 'Only token accounts and stake were checked; the'
+          : 'Only token accounts were checked; the') +
+          ' full 41-source scan is available at ' +
           SITE +
           '.',
       );
-    if (inv.accounts || review.length || nonces)
+    if (inv.accounts || stakes || review.length || nonces)
       lines.push(
         'To claim: call create_claim_link and give the link to the wallet owner. ' +
           FEES,
@@ -163,6 +171,7 @@ export function createHandler(deps = {}) {
         complete,
         claimableAccounts: inv.accounts,
         claimableGrossSol: sol(inv.grossLamports),
+        withdrawableStakeSol: sol(result.stakeLamports ?? 0n),
         reviewSources: review.map((m) => ({
           name: m.name,
           findings: m.findings,
@@ -212,7 +221,7 @@ export function createHandler(deps = {}) {
           ? params.protocolVersion
           : VERSIONS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: 'solsaver', version: '0.15.0' },
+        serverInfo: { name: 'solsaver', version: '0.16.0' },
         instructions:
           'SOLSAVER finds forgotten SOL in Solana wallets. Use scan_wallet with a public address, then create_claim_link for the owner. Never ask for private keys or seed phrases; SOLSAVER never needs them.',
       });

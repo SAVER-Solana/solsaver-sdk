@@ -16,6 +16,12 @@ export interface Summary {
   excessLamports: bigint;
   /** Before fees. Excludes protocol findings and native balance. */
   grossLamports: bigint;
+  /** True when the stake lookup finished. False means unknown, not zero. */
+  stakeChecked: boolean;
+  /** Stake accounts with SOL this wallet can withdraw now. */
+  stakeAccounts: number;
+  /** Withdrawable stake before fees. Not part of grossLamports or bulk claims. */
+  stakeLamports: bigint;
   deepStatus?: string;
   protocols: { name: string; status: string; findings: number }[];
 }

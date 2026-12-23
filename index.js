@@ -122,6 +122,20 @@ export function summarize(report) {
       if (amount > 0n) excessAccounts++;
     }
   }
+  // Stake to take out: deactivated and never withdrawn, or SOL above an active delegation.
+  // Kept apart from grossLamports: bulk claims cover token accounts only.
+  const stake = modules['stake-withdraw-authority'];
+  let stakeLamports = 0n,
+    stakeAccounts = 0;
+  for (const f of stake?.findings ?? []) {
+    if (f.withdrawable !== true && f.excessLamports == null) continue;
+    const amount = money(
+      f.withdrawable === true ? f.lamports : f.excessLamports,
+    );
+    check(amount <= money(f.lamports));
+    stakeLamports += amount;
+    if (amount > 0n) stakeAccounts++;
+  }
   const warnings = [...(q.warnings ?? []), ...(q.excessWarnings ?? [])];
   check(warnings.every((w) => typeof w === 'string'));
   return {
@@ -138,6 +152,9 @@ export function summarize(report) {
     emptyLamports,
     excessLamports,
     grossLamports: emptyLamports + excessLamports,
+    stakeChecked: stake?.status === 'complete',
+    stakeAccounts,
+    stakeLamports,
     deepStatus: report.deepStatus,
     protocols: Object.entries(modules).map(([name, m]) => ({
       name,
