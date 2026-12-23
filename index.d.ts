@@ -54,6 +54,7 @@ export declare function scan(
   options?: ScanOptions,
 ): Promise<Scan>;
 export declare function summarize(report: unknown): Summary;
+export declare function ownerProofMessage(wallet: string, issuedAt: number): Uint8Array;
 
 export interface ScanOptions extends Options {
   integrationKey?: string;
@@ -61,6 +62,16 @@ export interface ScanOptions extends Options {
 export interface FullOptions extends ScanOptions {
   /** Overall deadline in ms. Default 480000, maximum 900000. */
   timeoutMs?: number;
+  /**
+   * The wallet's own key (a @solana/kit signer). It signs a one-time off-chain text that cannot
+   * move funds, so the full scan starts without a browser check.
+   */
+  signer?: {
+    address: string;
+    signMessages(
+      messages: { content: Uint8Array; signatures: Record<string, unknown> }[],
+    ): Promise<Record<string, Uint8Array>[]>;
+  };
   /** Optional fresh token from the permitted SOLSAVER scan widget. */
   turnstileToken?: string;
   /** Deliver this one-time URL privately and return promptly. */

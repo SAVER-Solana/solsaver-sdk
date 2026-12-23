@@ -411,6 +411,19 @@ if (result.stakeChecked)
 
 The SDK sends the public address to solsaver.site. Quick scans check SPL Token and Token-2022 inventory, and stake the wallet can withdraw: deactivated and never taken out, or SOL above an active delegation. Stake is reported in `stakeLamports`, apart from `grossLamports`, because bulk claims cover token accounts only. The owner withdraws it with a wallet app through a review link. When `stakeChecked` is false, the amount is unknown, not zero. The service can reuse a recent report. Inspect `scannedAt` and `reused` before alerting. A partial scan may miss funds. The estimate excludes ordinary wallet SOL, network costs, service fees and protocol positions. Values are bigint in lamports (1 SOL = 1,000,000,000 lamports). Convert them to decimal strings for JSON.
 
+## Full scan with the wallet's own key
+
+A bot or script that holds the wallet's key can start the full scan without a browser check. Pass the key as `signer`. It signs a one-time text that starts with the Solana off-chain domain (`0xff "solana offchain"`), so the signature can never be a transaction or move funds. The server accepts it once, within five minutes.
+
+```js
+import { scanFull } from 'solsaver-sdk'
+
+const result = await scanFull(signer.address, { signer })
+console.log(result.complete, result.routes.modules.filter((m) => m.findings))
+```
+
+`ownerProofMessage(wallet, issuedAt)` returns the exact bytes that are signed, for review.
+
 ## Withdraw deactivated stake from a key on this computer
 
 The quick scan lists stake the wallet deactivated and never withdrew in `claims`. When the wallet's key is on the same computer, `claimDirect` withdraws it, one transaction per stake account. SOLSAVER proposes each transaction. Your machine rebuilds it from the stake account as your own RPC sees it, checks every byte, the recipient and the rate, simulates it and only then signs. Any mismatch stops the run without signing. Finality is checked on your RPC too.

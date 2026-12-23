@@ -444,3 +444,36 @@ test('withdrawable stake is reported apart from the token total', () => {
   r.protocols.modules['stake-withdraw-authority'].findings[1].excessLamports = 9001;
   assert.throws(() => summarize(r), SolsaverError);
 });
+
+import { ownerProofMessage } from 'solsaver-sdk';
+test('a wallet key proves its own full scan with a one-time off-chain signature', async (t) => {
+  const f = mock(t, () => full());
+  const seen = [];
+  const signer = {
+    address: wallet,
+    signMessages: async ([m]) => {
+      seen.push(m.content);
+      return [{ [wallet]: new Uint8Array(64).fill(7) }];
+    },
+  };
+  await scanFull(wallet, { signer });
+  const sent = JSON.parse(f.mock.calls[0].arguments[1].body);
+  assert.equal(sent.deep, true);
+  assert.equal(sent.ownerProof.signature, Buffer.alloc(64, 7).toString('base64'));
+  const bytes = Buffer.from(seen[0]);
+  // Off-chain domain first: these bytes can never be a transaction.
+  assert.equal(bytes[0], 0xff);
+  assert.equal(bytes.subarray(1, 16).toString(), 'solana offchain');
+  assert.deepEqual(
+    bytes,
+    Buffer.from(ownerProofMessage(wallet, sent.ownerProof.issuedAt)),
+  );
+  assert.match(bytes.toString(), /read-only scan of this wallet/);
+  // Another wallet's key is refused before anything is sent.
+  const calls = f.mock.callCount();
+  await assert.rejects(
+    scanFull(wallet, { signer: { ...signer, address: 'x' } }),
+    { code: 'INVALID_SIGNER' },
+  );
+  assert.equal(f.mock.callCount(), calls);
+});

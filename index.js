@@ -456,9 +456,47 @@ function fullResult(report, reused, integrationKey) {
   return full;
 }
 
+// The text a wallet key signs to start its own full scan without a browser check. It starts with
+// the Solana off-chain signing domain, which no transaction can start with, so it cannot move funds.
+export function ownerProofMessage(wallet, issuedAt) {
+  address(wallet);
+  check(Number.isSafeInteger(issuedAt) && issuedAt > 0, 'INVALID_PROOF');
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([0xff]),
+      Buffer.from('solana offchain'),
+      Buffer.from(
+        'SOLSAVER full scan\n' +
+          'Wallet: ' +
+          wallet +
+          '\nIssued: ' +
+          new Date(issuedAt).toISOString() +
+          '\nThis signature only starts a read-only scan of this wallet. It cannot move funds.',
+        'utf8',
+      ),
+    ]),
+  );
+}
+
+async function ownerProof(wallet, signer) {
+  check(
+    signer &&
+      signer.address === wallet &&
+      typeof signer.signMessages === 'function',
+    'INVALID_SIGNER',
+  );
+  const issuedAt = Date.now();
+  const [dict] = await signer.signMessages([
+    { content: ownerProofMessage(wallet, issuedAt), signatures: {} },
+  ]);
+  const signature = dict?.[wallet];
+  check(signature && signature.length === 64, 'INVALID_SIGNER');
+  return { issuedAt, signature: Buffer.from(signature).toString('base64') };
+}
+
 export async function scanFull(wallet, options = {}) {
   address(wallet);
-  const { onHumanCheck, onProgress, turnstileToken } = options;
+  const { onHumanCheck, onProgress, turnstileToken, signer } = options;
   check(
     onHumanCheck === undefined || typeof onHumanCheck === 'function',
     'INVALID_CALLBACK',
@@ -488,7 +526,13 @@ export async function scanFull(wallet, options = {}) {
     try {
       report = await request(
         '',
-        { wallet, deep: true, clientId, turnstileToken },
+        {
+          wallet,
+          deep: true,
+          clientId,
+          turnstileToken,
+          ...(signer ? { ownerProof: await ownerProof(wallet, signer) } : {}),
+        },
         signal,
         true,
         '/api/scans',
