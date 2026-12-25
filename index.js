@@ -451,7 +451,28 @@ function fullResult(report, reused, integrationKey) {
     createReviewLink: reviewLink(report.id, integrationKey),
     ...bulkActions(report, complete, integrationKey),
   };
-  const full = { ...result, routes: recoveryRoutes(result) };
+  // Leftover program-deploy buffers, for claimDirect({ kinds: ['buffer-close'] }).
+  const buffers = protocols.modules['program-buffers'];
+  const claims = [...quick.claims];
+  if (buffers?.status === 'complete')
+    for (const row of buffers.findings)
+      if (
+        typeof row?.account === 'string' &&
+        Number.isSafeInteger(row.lamports) &&
+        row.lamports > 0
+      )
+        claims.push(
+          Object.freeze({
+            kind: 'buffer-close',
+            account: row.account,
+            lamports: BigInt(row.lamports),
+          }),
+        );
+  const full = {
+    ...result,
+    claims: Object.freeze(claims),
+    routes: recoveryRoutes(result),
+  };
   scanHandles.set(full, report.id);
   return full;
 }

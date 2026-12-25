@@ -1,19 +1,18 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-// Public CLI sources at SAVER-Solana/solsaver-cli a51361f3e0f7c3840022d8ce72e3654ad7ecad70.
-// 1.2.0 adds read-only discovery. The four signing dependencies are byte-identical.
-const operatorCli = 'aaccb8961e85d255ec3641e5978b8b3b18fb75e7538e516249ca9fec0791225f';
-const guarded = '827c4ed097568fd7b21e5ce3f590965d03b837336d6a6e7918013076775c74d0';
-const modern = '9c69837de31158bc8f783544270e1bbeb2afb37cc8eebb462d3cb1dd18b69e66';
-const scan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
+// Public CLI 1.10.0 sources at SAVER-Solana/solsaver-cli. Every file the claim imports from its
+// own folder is pinned, including the stake and buffer step. Earlier clients are not accepted: their
+// simulation check could stop a claim with several transactions in flight.
 const hashes = {
   authority: '62407f47977c2affefa39cb20e0ee87df08d39ba51a1b63ee0793a3d922da9b6',
+  direct: '7900d026fb85ad41e9f64d23f93eee51bb1593f5d030da7596c0d61274724563',
   pricing: '8f87225e287ab82d0eb3ca99101796479280835c317cf027547226f28eccb752',
   'recipient-authorization':
     'f8aef986f706e2c75ea44a13939de8f2d5dae17c19162a6c9f528bfd90ab5a94',
-  solsaver: '33b98a13b9b08b387a8b3b68c0427beac8838f41bc2393fef4787057bd3b8d1f',
-  verify: 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1',
+  scan: '0cf9ed5802f3904097e7371e03f952ff7df995634896f99cc93a7d0a83bc8f6f',
+  solsaver: '3d95ba4a7bb3233535440e91f44ae0ab595c95d984d4292e870e4894245f31ff',
+  verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
 };
 export async function loadClient(ErrorType) {
   try {
@@ -25,14 +24,7 @@ export async function loadClient(ErrorType) {
       throw Error();
     for (const [file, expected] of Object.entries(hashes)) {
       const bytes = await readFile(new URL(file + '.mjs', entry));
-      const digest = createHash('sha256').update(bytes).digest('hex');
-      if (file === 'solsaver' && (digest === modern || digest === guarded || digest === operatorCli)) {
-        const discovery = await readFile(new URL('scan.mjs', entry));
-        if (createHash('sha256').update(discovery).digest('hex') !== scan)
-          throw Error();
-        continue;
-      }
-      if (digest !== expected)
+      if (createHash('sha256').update(bytes).digest('hex') !== expected)
         throw Error();
     }
     return await import(entry);

@@ -7,6 +7,8 @@ import {
   SystemProgram,
   StakeProgram,
   Transaction,
+  TransactionInstruction,
+  PublicKey,
 } from '@solana/web3.js';
 import { claimDirect } from './direct.mjs';
 import { scanHandles } from '../routes.js';
@@ -168,7 +170,7 @@ function setup({
       wait: async () => {},
       ...extra,
     });
-  return { run, calls };
+  return { run, calls, fetcher };
 }
 import bs58 from 'bs58';
 const require58 = (b) => bs58.encode(b);
@@ -289,4 +291,129 @@ test('only the scanned wallet key signs, and only for a scan it came from', asyn
     }),
     /SCAN_REQUIRED/,
   );
+});
+
+const LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
+/** One leftover deploy buffer owned by the wallet, last used `idleDays` ago. */
+function bufferSetup({
+  idleDays = 400,
+  authority = user.publicKey,
+  tag = 1,
+  history,
+  tamper = (p) => p,
+} = {}) {
+  const grossBuffer = 1_640_000_000,
+    d = Buffer.alloc(5000);
+  d.writeUInt32LE(tag);
+  d[4] = 1;
+  authority.toBuffer().copy(d, 5);
+  const service_ = Math.floor(((grossBuffer - fee) * 2000) / 10000);
+  const tx = new Transaction({
+    feePayer: user.publicKey,
+    recentBlockhash: '11111111111111111111111111111111',
+  }).add(
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 1000 }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 0 }),
+    new TransactionInstruction({
+      programId: LOADER,
+      data: Buffer.from([5, 0, 0, 0]),
+      keys: [
+        { pubkey: new PublicKey(account), isSigner: false, isWritable: true },
+        { pubkey: user.publicKey, isSigner: false, isWritable: true },
+        { pubkey: user.publicKey, isSigner: true, isWritable: false },
+      ],
+    }),
+    SystemProgram.transfer({
+      fromPubkey: user.publicKey,
+      toPubkey: service,
+      lamports: service_,
+    }),
+  );
+  const proposal = tamper({
+    ...plan(),
+    kind: 'buffer-close',
+    grossLamports: grossBuffer,
+    serviceFeeBps: 2000,
+    serviceFeeLamports: service_,
+    customerNetLamports: grossBuffer - fee - service_,
+    transaction: tx
+      .serialize({ requireAllSignatures: false, verifySignatures: false })
+      .toString('base64'),
+  });
+  const base = setup({ proposal }),
+    report = {
+      wallet,
+      claims: [
+        { kind: 'buffer-close', account, lamports: BigInt(grossBuffer) },
+      ],
+    };
+  scanHandles.set(report, scanId);
+  const run = (extra = {}) =>
+    base.run({
+      report,
+      kinds: ['buffer-close'],
+      maxFeeBps: 2000,
+      ...extra,
+      fetcher: async (url, init) => {
+        const body = init.body ? JSON.parse(init.body) : null,
+          reply = (result) =>
+            new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }));
+        if (body?.method === 'getSignaturesForAddress')
+          return reply(
+            history ?? [
+              { blockTime: Math.floor(Date.now() / 1000 - idleDays * 86400) },
+            ],
+          );
+        if (body?.method === 'getMultipleAccounts')
+          return reply({
+            context: { slot: 100 },
+            value: [
+              { ...info(10_000_000), owner: String(SystemProgram.programId) },
+              { ...info(1_000_000), owner: String(SystemProgram.programId) },
+              { ...info(grossBuffer, d), owner: String(LOADER) },
+            ],
+          });
+        return base.fetcher(url, init);
+      },
+    });
+  return { run, calls: base.calls };
+}
+
+test('an old deploy buffer is closed only when named, at 20%', async () => {
+  const { run, calls } = bufferSetup();
+  assert.deepEqual(await run({ kinds: undefined }), [], 'never by default');
+  const [row] = await run();
+  assert.equal(row.state, 'settled');
+  assert.equal(row.serviceLamports, 327_999_000);
+  assert.equal(calls.submitted.length, 1);
+});
+
+test('a buffer a deploy may still use is never closed', async () => {
+  for (const [options, reason] of [
+    [{ idleDays: 1 }, 'RECENT_BUFFER'],
+    [{ history: [] }, 'BUFFER_AGE_UNKNOWN'],
+    [{ history: [{ blockTime: null }] }, 'BUFFER_AGE_UNKNOWN'],
+  ]) {
+    const { run, calls } = bufferSetup(options);
+    const [row] = await run();
+    assert.deepEqual([row.state, row.reason], ['skipped', reason]);
+    assert.equal(calls.submitted.length, 0);
+  }
+});
+
+test('a live program, another authority or a higher rate stops the run before signing', async () => {
+  for (const [options, extra, code] of [
+    [{ tag: 3 }, {}, /VERIFICATION_FAILED/],
+    [{ authority: other }, {}, /VERIFICATION_FAILED/],
+    [{}, { maxFeeBps: 1000 }, /FEE_LIMIT/],
+    [
+      { tamper: (p) => ({ ...p, serviceFeeBps: 2100 }) },
+      { maxFeeBps: 3000 },
+      /FEE_LIMIT/,
+    ],
+  ]) {
+    const { run, calls } = bufferSetup(options);
+    await assert.rejects(run(extra), code);
+    assert.equal(calls.submitted.length, 0);
+  }
 });

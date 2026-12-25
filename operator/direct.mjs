@@ -1,5 +1,5 @@
-// Claims SOL outside token accounts for a wallet whose key is on this computer: deactivated stake
-// today. The server proposes each transaction; this file rebuilds it from the chain on the
+// Claims SOL outside token accounts for a wallet whose key is on this computer: deactivated stake,
+// and leftover program-deploy buffers when the caller names them. The server proposes each transaction; this file rebuilds it from the chain on the
 // caller's own RPC, checks every byte, the recipient and the rate, simulates it and only then
 // signs. One account per transaction. Nothing is signed when a check fails.
 import { Transaction } from '@solana/web3.js';
@@ -10,7 +10,12 @@ import { validRpc } from '../bulk.js';
 
 const MAINNET = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
 /** The highest service rate each kind may carry, whatever the server proposes. */
-export const DIRECT_KINDS = Object.freeze({ 'stake-withdraw': 300 });
+export const DIRECT_KINDS = Object.freeze({
+  'stake-withdraw': 300,
+  'buffer-close': 2000,
+});
+/** A buffer touched more recently can belong to a deploy that is still running: left alone. */
+export const BUFFER_IDLE_SECONDS = 7 * 86400;
 /** Refusals that mean the proposed transaction was wrong: never retried, the run stops. */
 export const SECURITY_CODES = Object.freeze([
   'VERIFICATION_FAILED',
@@ -38,9 +43,19 @@ function http(base, fetcher, signal) {
     });
     const body = await r.json().catch(() => ({}));
     if (!r.ok)
-      throw Object.assign(Error(String(body?.error || 'HTTP ' + r.status)), {
-        status: r.status,
-      });
+      // An RPC error is an object; a rate limit (429) from the caller's RPC says so plainly.
+      throw Object.assign(
+        Error(
+          typeof body?.error === 'string'
+            ? body.error
+            : r.status === 429
+              ? 'RPC_RATE_LIMITED'
+              : 'HTTP ' + r.status,
+        ),
+        {
+          status: r.status,
+        },
+      );
     return body;
   };
 }
@@ -75,7 +90,7 @@ export async function claimDirect({
   rpc: rpcUrl,
   serviceWallet,
   maxFeeBps,
-  kinds = Object.keys(DIRECT_KINDS),
+  kinds = ['stake-withdraw'],
   site = 'https://solsaver.site',
   signal,
   fetcher = fetch,
@@ -161,6 +176,20 @@ export async function claimDirect({
           data.readBigUInt64LE(84) === 0n),
       'REVIEW_ON_SITE',
     );
+    if (kind === 'buffer-close') {
+      // On the caller's own RPC: closing the buffer of a running deploy would break that deploy.
+      const recent = await rpc('getSignaturesForAddress', [
+        account,
+        { limit: 1, commitment: 'confirmed' },
+      ]);
+      need(Array.isArray(recent), 'RPC_FAILED');
+      // No history on this RPC means its age is unknown, which is not the same as old.
+      need(natural(recent[0]?.blockTime), 'BUFFER_AGE_UNKNOWN');
+      need(
+        recent[0].blockTime <= Date.now() / 1000 - BUFFER_IDLE_SECONDS,
+        'RECENT_BUFFER',
+      );
+    }
     const { epoch } = await rpc('getEpochInfo', [{ commitment: 'confirmed' }]);
     need(natural(epoch), 'RPC_FAILED');
     const p = {
