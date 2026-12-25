@@ -154,13 +154,14 @@ export function action(p, info, epoch, slot) {
   if (p.kind === 'vote-withdraw') {
     need(owner.equals(VoteProgram.programId) && isUser(36));
     const vote = readVote(d);
-    // No credits and no vote for 15 epochs, about a month. Closing is permanent, so a validator
+    // No credits and no vote for 30 epochs, about a month (an epoch is about
+    // one day since slots take 200 ms). Closing is permanent, so a validator
     // that still votes, or one that never voted and may be waiting for admission, is refused.
     need(
       vote.pending === 0n &&
         vote.lastCreditEpoch !== null &&
-        vote.lastCreditEpoch + 15n <= BigInt(epoch) &&
-        vote.lastVoteSlot + 15n * 432000n <= BigInt(slot),
+        vote.lastCreditEpoch + 30n <= BigInt(epoch) &&
+        vote.lastVoteSlot + 30n * 432000n <= BigInt(slot),
       'VALIDATOR_NOT_RETIRED',
     );
     return VoteProgram.withdraw({

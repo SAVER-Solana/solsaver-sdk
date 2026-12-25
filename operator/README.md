@@ -27,7 +27,7 @@ No key or network request is needed to print the map. The [41 modules](../module
 | lookup-table-authority | lut-close after deactivation and cooldown |
 | program-buffers | buffer-close for a retired deploy buffer. Destroys the buffer contents |
 | stake-withdraw-authority | stake-withdraw for inactive, unlocked stake when both authorities match. Withdraws principal |
-| vote-withdraw-authority | vote-withdraw for a validator with no credits and no vote for 15 epochs. The wallet must be the withdraw authority. Pays the whole balance and closes the account permanently |
+| vote-withdraw-authority | vote-withdraw for a validator with no credits and no vote for 30 epochs, about a month. The wallet must be the withdraw authority. Pays the whole balance and closes the account permanently |
 | nonce-direct-authority | nonce only if also listed in history. Invalidates pending nonce transactions |
 | wrapped-sol | wsol-unwrap for standard undelegated native SPL accounts without separate close authority. Converts the whole balance. Zero service share |
 | stake-staker-authority, program-data | Inventory only |

@@ -406,6 +406,9 @@ test('vote-withdraw closes only a retired validator of this wallet, for the whol
   // Still voting without credits, recent credits, never voted: all refused.
   assert.throws(() => run(voteData({ slot: BigInt(slot) - 10n })), /VALIDATOR_NOT_RETIRED/);
   assert.throws(() => run(voteData({ credits: [1110n] })), /VALIDATOR_NOT_RETIRED/);
+  // Two weeks of silence is not a month: epochs are about one day.
+  assert.throws(() => run(voteData({ slot: BigInt(slot) - 16n * 432000n })), /VALIDATOR_NOT_RETIRED/);
+  assert.throws(() => run(voteData({ credits: [1106n] })), /VALIDATOR_NOT_RETIRED/);
   assert.throws(() => run(voteData({ credits: [] })), /VALIDATOR_NOT_RETIRED/);
   assert.throws(() => run(voteData({ withdrawer: recipient })), /VERIFICATION_FAILED/);
   const odd = voteData();
