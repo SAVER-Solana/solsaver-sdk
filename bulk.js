@@ -12,6 +12,14 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.10.1: as 1.10.0, with clearer buffer results.
+  {
+    ...shared,
+    direct: '96a875e0c2839674c37f9fdc3f2508be581159fb5123bbc38f8fa1c2e8424319',
+    scan: '0cf9ed5802f3904097e7371e03f952ff7df995634896f99cc93a7d0a83bc8f6f',
+    solsaver: '9cfd05d1aaca161a12d9aaaca020bd23c64dfc6141cef55755f41d0ba847a2ac',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.10.0: also covers the stake and buffer step.
   {
     ...shared,

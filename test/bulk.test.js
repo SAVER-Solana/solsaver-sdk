@@ -385,3 +385,34 @@ test('signing session refuses a switched wallet, expiry or cancellation', async 
   controller.abort();
   assert.throws(check, { name: 'AbortError' });
 });
+
+test('a full scan lists the wallet\'s own deploy buffers as buffer-close claims', async (t) => {
+  const { report } = setup(t);
+  const buffer = 'BPFLoaderUpgradeab1e11111111111111111111111';
+  Object.assign(report, {
+    deepStatus: 'complete',
+    history: { status: 'complete', nonces: [], findings: [], errors: [] },
+    protocols: {
+      status: 'complete',
+      modules: Object.fromEntries(
+        expectedModules.map((name) => [name, { status: 'complete', findings: [] }]),
+      ),
+    },
+  });
+  report.protocols.modules['program-buffers'].findings = [
+    { account: buffer, lamports: 1640000000, authority: wallet },
+    { account: 'x', lamports: 0 },
+  ];
+  report.quick.scannedAt = new Date().toISOString();
+  const result = await scanFull(wallet, { timeoutMs: 2000, pollMs: 1 });
+  assert.deepEqual(
+    result.claims.filter((c) => c.kind === 'buffer-close'),
+    [{ kind: 'buffer-close', account: buffer, lamports: 1640000000n }],
+  );
+  report.protocols.modules['program-buffers'].status = 'partial';
+  const partial = await scanFull(wallet, { timeoutMs: 2000, pollMs: 1 }).catch((e) => e);
+  assert.ok(
+    partial instanceof Error ||
+      !partial.claims.some((c) => c.kind === 'buffer-close'),
+  );
+});

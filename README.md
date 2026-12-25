@@ -123,7 +123,7 @@ For an authorized bot, set `requireFullScan: true` on `autoRecover()` and option
 
 ## Upgrade to 0.10.0
 
-For local execution, update the CLI pin in the installation instructions below together with the SDK. SDK 0.12.0 and later recheck wallet identity and expiry before submission. It accepts the reviewed CLI 1.1.1, 1.2.0, 1.2.1 and 1.3.0 clients, and from SDK 0.19.0 also CLI 1.10.0, by the exact hashes of the signing files. Other versions are refused with `CLI_UNAVAILABLE_OR_CHANGED`. SDK 0.11.0 requires CLI 1.1.1 (a51361f3e0f7c3840022d8ce72e3654ad7ecad70). If you still use SDK 0.9.1, retain its matching CLI revision until you upgrade both packages. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
+For local execution, update the CLI pin in the installation instructions below together with the SDK. SDK 0.12.0 and later recheck wallet identity and expiry before submission. It accepts the reviewed CLI 1.1.1, 1.2.0, 1.2.1 and 1.3.0 clients, and from SDK 0.19.1 also CLI 1.10.0 and 1.10.1, by the exact hashes of the signing files. Other versions are refused with `CLI_UNAVAILABLE_OR_CHANGED`. SDK 0.11.0 requires CLI 1.1.1 (a51361f3e0f7c3840022d8ce72e3654ad7ecad70). If you still use SDK 0.9.1, retain its matching CLI revision until you upgrade both packages. Scan-only installations need no CLI. Monitor checkpoints can include `reviewDeferred` when a new opportunity was seen on a recently traded wallet or a cached result. Keep the complete checkpoint. A fresh eligible observation can then surface that review even when the amount has not changed.
 
 ## Auto Recovery
 
@@ -459,7 +459,7 @@ const rows = await claimDirect({
 })
 ```
 
-Closing is permanent and ends a deploy that still uses the buffer, so a buffer touched in the last 7 days, or one your RPC has no history for, is skipped (`RECENT_BUFFER`, `BUFFER_AGE_UNKNOWN`). A deployed program is never touched. Buffers owned by a multisig are closed in that multisig.
+Closing is permanent and ends a deploy that still uses the buffer, so a buffer touched in the last 7 days, or one your RPC has no history for, is skipped (`RECENT_BUFFER`, `BUFFER_AGE_UNKNOWN`). A deployed program is never touched. A buffer whose authority is a multisig is closed from that multisig, not here.
 
 ### Rates and results
 
