@@ -6,7 +6,7 @@ Scan Solana wallets for recoverable account rent, inspect history and 41 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
-[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.12.0 and later include seven single-use routes in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 31 modules require review or provide inventory.
+[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.12.0 and later include single-use routes (eight today) in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 31 modules require review or provide inventory.
 
 ## First scan
 
