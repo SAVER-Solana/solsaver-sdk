@@ -12,6 +12,15 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.11.1: shared discovery policy is also part of the signed client pin.
+  {
+    ...shared,
+    direct: '7e7036ed6825cc13a904850aa0d03adfc1625ed9e4022be84a09c2a903c8289b',
+    eligibility: '9fb21ea9468eb0357f2928cc4a0725786bf6009e47572073fe29b67bb20dd765',
+    scan: 'a199bbb070059043c15a6da9d8614faec34c9f66bb9f8ea3d00421ebe3713edc',
+    solsaver: '62b14b66582452f0740ed171cf6faabb4ed56b90563686ef7273409c52ea3b0f',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.11.0: verified minimum net and restart reconciliation.
   {
     ...shared,

@@ -506,3 +506,18 @@ test('locked CPMM fees and withheld rent reach owner review without auto-signing
   lock.status = 'partial';
   assert.equal((await scanFull(wallet)).routes.ownerReview, false);
 });
+
+test('close-only authority is a review opportunity, never a bulk permission', async t => {
+  const r = full();
+  delete r.protocols.modules.sample;
+  r.history.findings = [];
+  r.quick.accounts = [{ account, status:'candidate', lamports:500, tokenOwnerMatches:false, closeAuthorityMatches:true }];
+  mock(t, () => r);
+  const result = await scanFull(wallet);
+  assert.equal(result.closeOnlyReviewAccounts,1);
+  assert.equal(result.routes.ownerReview,true);
+  assert.equal(result.bulkInventory.accounts,0);
+  assert.equal(result.grossLamports,0n);
+  r.protocols.modules['meteora-damm-v2-positions'].findings=[{nftAccount:account}];
+  assert.equal((await scanFull(wallet)).closeOnlyReviewAccounts,0);
+});

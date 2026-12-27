@@ -14,6 +14,8 @@ export interface Summary {
   excessAccounts: number;
   emptyLamports: bigint;
   excessLamports: bigint;
+  /** Close authority only, never included in the bulk inventory. */
+  closeOnlyReviewAccounts: number;
   /** Web review only. May overlap with excess rent. */
   withheldReviewAccounts: number;
   /** Before fees. Excludes protocol findings and native balance. */

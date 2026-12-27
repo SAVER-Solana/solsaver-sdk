@@ -136,6 +136,9 @@ export function createHandler(deps = {}) {
         ? `Claimable now: about ${sol(inv.grossLamports)} SOL before fees, in ${inv.accounts} token account${inv.accounts === 1 ? '' : 's'} (${inv.close} to close, ${inv.excess} with excess rent).`
         : 'No empty token accounts or excess rent to claim.',
     ];
+    const closeOnly = result.closeOnlyReviewAccounts ?? 0;
+    if (complete && closeOnly)
+      lines.push('Review empty accounts where this wallet has close authority only (' + closeOnly + ').');
     const withheld = result.withheldReviewAccounts ?? 0;
     if (complete && withheld)
       lines.push(
@@ -167,7 +170,7 @@ export function createHandler(deps = {}) {
       );
     if (
       complete &&
-      (inv.accounts || stakes || review.length || nonces || withheld)
+      (inv.accounts || stakes || review.length || nonces || withheld || closeOnly)
     )
       lines.push(
         'To claim: call create_claim_link and give the link to the wallet owner. ' +
@@ -179,6 +182,7 @@ export function createHandler(deps = {}) {
         address,
         depth,
         complete,
+        closeOnlyReviewAccounts: closeOnly,
         withheldReviewAccounts: withheld,
         claimableAccounts: inv.accounts,
         claimableGrossSol: sol(inv.grossLamports),

@@ -506,3 +506,12 @@ Check `result.routes.complete` before offering a review link. A locked Raydium C
 withheld fees before closing (`result.withheldReviewAccounts` in the quick inventory). This count
 may overlap with excess rent. Never add the two estimates. Neither discovery grants new signing
 permissions. Use `result.createReviewLink()` for the owner.
+
+### Discovery rules
+
+This revision also recognizes CLI 1.11.1, including its discovery module. The same rules drive
+web review, SDK discovery and CLI reports. A module can be inventory, empty, unsupported,
+on hold, eligible for an inventory check or worth owner review. None of these labels grants
+permission to sign. Only a complete scan should prompt review. The quick count
+`closeOnlyReviewAccounts` covers empty accounts where the wallet can close but does not own
+the account. Those accounts never enter bulk amounts or automatic signing.

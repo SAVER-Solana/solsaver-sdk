@@ -1,4 +1,4 @@
-import { bulkKind } from './eligibility.js';
+import { bulkKind, tokenRoute } from './eligibility.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { expectedModules } from './modules.js';
 export { expectedModules };
@@ -96,7 +96,8 @@ export function summarize(report) {
     ),
   );
   const seen = new Set();
-  let withheldReviewAccounts = 0,
+  let closeOnlyReviewAccounts = 0,
+    withheldReviewAccounts = 0,
     emptyLamports = 0n,
     excessLamports = 0n,
     emptyAccounts = 0,
@@ -105,12 +106,13 @@ export function summarize(report) {
     const key = address(row?.account);
     check(!seen.has(key), 'DUPLICATE_ACCOUNT');
     seen.add(key);
-    if (blocked.has(key) || row.isNative || row.tokenOwnerMatches === false)
+    if (row.tokenOwnerMatches === false) {
+      if (tokenRoute(row, blocked)) closeOnlyReviewAccounts++;
       continue;
+    }
+    if (blocked.has(key) || row.isNative) continue;
     // A full close after harvesting is an alternative to excess rent, never additive.
-    if (row.status !== 'candidate' && row.harvestable === true &&
-        row.closeAuthorityMatches !== false && Number.isSafeInteger(row.lamports) &&
-        row.lamports > 0) withheldReviewAccounts++;
+    if (tokenRoute(row, blocked) === 'token-harvest') withheldReviewAccounts++;
     if (row.status === 'candidate') {
       if (
         row.closureBlocked ||
@@ -162,6 +164,7 @@ export function summarize(report) {
       q.complete === true &&
       !warnings.length,
     warnings,
+    closeOnlyReviewAccounts,
     withheldReviewAccounts,
     emptyAccounts,
     excessAccounts,
@@ -1171,6 +1174,7 @@ function fingerprint(report) {
   return createHash('sha256')
     .update(
       JSON.stringify([
+        ...(report.closeOnlyReviewAccounts ? [{closeOnly: report.closeOnlyReviewAccounts}] : []),
         ...(report.withheldReviewAccounts ? [report.withheldReviewAccounts] : []),
         rows(report.history.findings),
         rows(report.history.nonces),
