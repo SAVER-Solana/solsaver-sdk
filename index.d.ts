@@ -14,6 +14,8 @@ export interface Summary {
   excessAccounts: number;
   emptyLamports: bigint;
   excessLamports: bigint;
+  /** Web review only. May overlap with excess rent. */
+  withheldReviewAccounts: number;
   /** Before fees. Excludes protocol findings and native balance. */
   grossLamports: bigint;
   /** True when the stake lookup finished. False means unknown, not zero. */

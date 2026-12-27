@@ -12,6 +12,14 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.11.0: verified minimum net and restart reconciliation.
+  {
+    ...shared,
+    direct: '7e7036ed6825cc13a904850aa0d03adfc1625ed9e4022be84a09c2a903c8289b',
+    scan: '7b3fbfd01a9edc87a6790065e0e93703e1a917ac792731ac9db31a41bb4eb875',
+    solsaver: '9c1c1333837c1950cec9d220c46574ebb2577b26aff58650453078292559a573',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.10.1: as 1.10.0, with clearer buffer results.
   {
     ...shared,

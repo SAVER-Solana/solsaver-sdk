@@ -37,6 +37,12 @@ export function recoveryRoutes(result) {
       : invalid.has(name) || row.error || row.status !== 'complete'
         ? 'incomplete'
         : 'complete';
+    const feeKey =
+      name === 'raydium-locked-cpmm' &&
+      row?.findings.some(
+        (f) =>
+          Array.isArray(f.incomeKinds) && f.incomeKinds.includes('lp-fees'),
+      );
     const route = !complete
       ? 'hold'
       : !expectedModules.includes(name)
@@ -45,7 +51,7 @@ export function recoveryRoutes(result) {
           ? 'check-bulk-inventory'
           : !findings
             ? 'empty'
-            : inventory.has(name)
+            : inventory.has(name) && !feeKey
               ? 'inventory'
               : 'owner-review';
     return Object.freeze({ name, status, findings, route });
@@ -58,7 +64,8 @@ export function recoveryRoutes(result) {
     nonceRows: result.history.nonces.length,
     ownerReview:
       complete &&
-      (result.history.findings.length > 0 ||
+      (result.withheldReviewAccounts > 0 ||
+        result.history.findings.length > 0 ||
         result.history.nonces.length > 0 ||
         modules.some((m) => m.route === 'owner-review') ||
         result.bulkInventory.accounts > 0),

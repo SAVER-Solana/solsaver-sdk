@@ -96,7 +96,8 @@ export function summarize(report) {
     ),
   );
   const seen = new Set();
-  let emptyLamports = 0n,
+  let withheldReviewAccounts = 0,
+    emptyLamports = 0n,
     excessLamports = 0n,
     emptyAccounts = 0,
     excessAccounts = 0;
@@ -106,6 +107,10 @@ export function summarize(report) {
     seen.add(key);
     if (blocked.has(key) || row.isNative || row.tokenOwnerMatches === false)
       continue;
+    // A full close after harvesting is an alternative to excess rent, never additive.
+    if (row.status !== 'candidate' && row.harvestable === true &&
+        row.closeAuthorityMatches !== false && Number.isSafeInteger(row.lamports) &&
+        row.lamports > 0) withheldReviewAccounts++;
     if (row.status === 'candidate') {
       if (
         row.closureBlocked ||
@@ -157,6 +162,7 @@ export function summarize(report) {
       q.complete === true &&
       !warnings.length,
     warnings,
+    withheldReviewAccounts,
     emptyAccounts,
     excessAccounts,
     emptyLamports,
@@ -1165,6 +1171,7 @@ function fingerprint(report) {
   return createHash('sha256')
     .update(
       JSON.stringify([
+        ...(report.withheldReviewAccounts ? [report.withheldReviewAccounts] : []),
         rows(report.history.findings),
         rows(report.history.nonces),
         report.modules

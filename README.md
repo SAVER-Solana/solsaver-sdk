@@ -496,3 +496,13 @@ Quick scans and review links accept `{ signal, timeoutMs }`. Default timeout is 
 ## Development
 
 Run `npm test` for offline tests. [Security](SECURITY.md) · [Research](https://github.com/SAVER-Solana/.github/tree/main/reports) · [Apache-2.0](LICENSE)
+
+### Web-only review after a full scan
+
+This source revision also recognizes the CLI 1.11.0 signing files. SDK 0.19.1 does not.
+
+Check `result.routes.complete` before offering a review link. A locked Raydium CPMM position with
+`lp-fees` now triggers `routes.ownerReview`. So do Token-2022 accounts that require harvesting
+withheld fees before closing (`result.withheldReviewAccounts` in the quick inventory). This count
+may overlap with excess rent. Never add the two estimates. Neither discovery grants new signing
+permissions. Use `result.createReviewLink()` for the owner.

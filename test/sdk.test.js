@@ -477,3 +477,32 @@ test('a wallet key proves its own full scan with a one-time off-chain signature'
   );
   assert.equal(f.mock.callCount(), calls);
 });
+
+test('locked CPMM fees and withheld rent reach owner review without auto-signing', async (t) => {
+  const r = full();
+  delete r.protocols.modules.sample;
+  r.history.findings = [];
+  r.quick.accounts = [];
+  const lock = r.protocols.modules['raydium-locked-cpmm'];
+  lock.findings = [{ account }];
+  mock(t, () => r);
+  assert.equal((await scanFull(wallet)).routes.ownerReview, false);
+  lock.findings[0].incomeKinds = ['lp-fees'];
+  const fees = await scanFull(wallet);
+  assert.equal(fees.routes.ownerReview, true);
+  assert.equal(fees.routes.modules.find(m => m.name === 'raydium-locked-cpmm').route, 'owner-review');
+  assert.equal(fees.claims.length, 0);
+  lock.findings = [];
+  r.quick.accounts = [{ account, status: 'review', harvestable: true, closureBlocked: true, lamports: 123 }];
+  const withheld = await scanFull(wallet);
+  assert.equal(withheld.withheldReviewAccounts, 1);
+  assert.equal(withheld.routes.ownerReview, true);
+  assert.equal(withheld.bulkInventory.accounts, 0);
+  assert.equal(withheld.grossLamports, 0n);
+  assert.equal(withheld.claims.length, 0);
+  r.quick.accounts[0].tokenOwnerMatches = false;
+  assert.equal((await scanFull(wallet)).routes.ownerReview, false);
+  r.quick.accounts[0].tokenOwnerMatches = true;
+  lock.status = 'partial';
+  assert.equal((await scanFull(wallet)).routes.ownerReview, false);
+});

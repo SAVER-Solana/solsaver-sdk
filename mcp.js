@@ -136,6 +136,13 @@ export function createHandler(deps = {}) {
         ? `Claimable now: about ${sol(inv.grossLamports)} SOL before fees, in ${inv.accounts} token account${inv.accounts === 1 ? '' : 's'} (${inv.close} to close, ${inv.excess} with excess rent).`
         : 'No empty token accounts or excess rent to claim.',
     ];
+    const withheld = result.withheldReviewAccounts ?? 0;
+    if (complete && withheld)
+      lines.push(
+        'Review Token-2022 accounts with withheld fees on the site (' +
+          withheld +
+          '). May overlap with excess rent.',
+      );
     const stakes = result.stakeAccounts ?? 0;
     if (stakes)
       lines.push(
@@ -158,7 +165,10 @@ export function createHandler(deps = {}) {
           SITE +
           '.',
       );
-    if (inv.accounts || stakes || review.length || nonces)
+    if (
+      complete &&
+      (inv.accounts || stakes || review.length || nonces || withheld)
+    )
       lines.push(
         'To claim: call create_claim_link and give the link to the wallet owner. ' +
           FEES,
@@ -169,6 +179,7 @@ export function createHandler(deps = {}) {
         address,
         depth,
         complete,
+        withheldReviewAccounts: withheld,
         claimableAccounts: inv.accounts,
         claimableGrossSol: sol(inv.grossLamports),
         withdrawableStakeSol: sol(result.stakeLamports ?? 0n),
