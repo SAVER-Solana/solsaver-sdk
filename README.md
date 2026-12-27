@@ -343,7 +343,7 @@ For `BELOW_BULK_THRESHOLD` or `BULK_NOT_AVAILABLE`, offer private web review. On
 **This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. Install the exact optional CLI source alongside the SDK and commit your lockfile.
 
 ```sh
-npm install github:SAVER-Solana/solsaver-cli#a859bbc8bca852f177a05c772347e029786b9d2b
+npm install github:SAVER-Solana/solsaver-cli#b04991e8db4377f62d81c0d53a3ffada161b494c
 ```
 
 Provide a Solana Kit compatible signer you control. The approval callback must return exactly `true`. Use an independent account-to-action map created by the operator. This example also requires a separate approval function from your application.
@@ -499,7 +499,7 @@ Run `npm test` for offline tests. [Security](SECURITY.md) · [Research](https://
 
 ### Web-only review after a full scan
 
-This source revision also recognizes the CLI 1.11.0 signing files. SDK 0.19.1 does not.
+SDK 0.20.0 adds support for the CLI 1.11.0 and 1.11.1 signing files.
 
 Check `result.routes.complete` before offering a review link. A locked Raydium CPMM position with
 `lp-fees` now triggers `routes.ownerReview`. So do Token-2022 accounts that require harvesting
@@ -509,7 +509,7 @@ permissions. Use `result.createReviewLink()` for the owner.
 
 ### Discovery rules
 
-This revision also recognizes CLI 1.11.1, including its discovery module. The same rules drive
+SDK 0.20.0 checks the CLI 1.11.1 discovery module against its pinned hash. The same rules drive
 web review, SDK discovery and CLI reports. A module can be inventory, empty, unsupported,
 on hold, eligible for an inventory check or worth owner review. None of these labels grants
 permission to sign. Only a complete scan should prompt review. The quick count
