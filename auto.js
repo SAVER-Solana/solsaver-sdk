@@ -290,6 +290,7 @@ export function makeAutoRecovery({
         // Reserve worst-case cost and persist ticket BEFORE the first signing call.
         await save(stateDir, file, state);
         let spent = 0n;
+        let signingAllowed = false;
         const receipt = await job.execute({
           signer,
           rpc,
@@ -307,6 +308,7 @@ export function makeAutoRecovery({
                 policy.minBatchNetLamports
             )
               return false;
+            signingAllowed = true;
             spent += batch.networkFeeLamports;
             return true;
           },
@@ -324,6 +326,15 @@ export function makeAutoRecovery({
             await save(stateDir, file, state);
             return current();
           },
+        }).catch(async (error) => {
+          // No signing approval was ever returned. Once allowed, even an
+          // ambiguous failure must retain the ticket for reconciliation.
+          if (!signingAllowed && state.submissions.length === 0) {
+            state.ticket = null;
+            state.reserved = String(BigInt(state.reserved) - reserve);
+            await save(stateDir, file, state);
+          }
+          throw error;
         });
         if (receipt.state !== 'complete') return { state: 'held', receipt };
         await verifyFinality(rpc, state.submissions, receipt, signal);

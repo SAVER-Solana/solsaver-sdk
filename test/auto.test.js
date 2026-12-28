@@ -190,12 +190,15 @@ test('lost response reconciles existing ticket instead of sending again; unresol
   assert.equal(f.counters.scan, 1);
   assert.equal(f.counters.submit, 1);
 });
-test('batch fee limit prevents signing and leaves a durable ticket', async (t) => {
+test('pre-sign refusal releases only the unused reservation', async (t) => {
   const f = await fixture(t);
   f.batch.networkFeeLamports = 105001n;
   await assert.rejects(f.run(f.opts), /guard refused/);
   assert.equal(f.counters.sign, 0);
-  assert.ok(JSON.parse(await readFile(f.file, 'utf8')).ticket);
+  const saved = JSON.parse(await readFile(f.file, 'utf8'));
+  assert.equal(saved.ticket, null);
+  assert.equal(saved.reserved, '0');
+  assert.equal(f.counters.submit, 0);
 });
 test('exclusive local lock refuses concurrent or crashed writer', async (t) => {
   const f = await fixture(t);
