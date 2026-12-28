@@ -27,8 +27,8 @@ node tools/quickstart.mjs PUBLIC_ADDRESS
 Copy the reviewed [quickstart.mjs](quickstart.mjs) into your bot beside its entry point. Install the tested pair in the **bot project** and commit your lockfile. The CLI is required for execution.
 
 ```sh
-npm install --save-exact solsaver-sdk@0.20.2
-npm install github:SAVER-Solana/solsaver-cli#36bbd38d70ae9dc22c46c98c92f3c09d83903a4a
+npm install --save-exact solsaver-sdk@0.20.3
+npm install github:SAVER-Solana/solsaver-cli#25907666f068f781ad175db6e684d1bca080c8f4
 ```
 
 [Request Full Scan and bulk access](https://solsaver.site/developer#automation). A trial key cannot run this worker. Provide an independent HTTPS Solana RPC and a private persistent directory on a POSIX filesystem (0700) outside your project. Use the same directory across restarts.

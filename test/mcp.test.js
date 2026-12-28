@@ -151,3 +151,17 @@ test('the command speaks JSON-RPC on stdout only', async () => {
   child.kill();
   assert.deepEqual(JSON.parse(out).result.tools.length, 2);
 });
+
+test('incomplete reports never promise immediately claimable balances', async () => {
+  const handle = createHandler({
+    integrationKey: '',
+    scan: async () => ({
+      bulkInventory: { accounts: 1, close: 1, excess: 0, grossLamports: 1000000n },
+      recoverySummary: { complete: false },
+      stakeAccounts: 1, stakeLamports: 10000000n,
+    }),
+  });
+  const r = (await call(handle, 'scan_wallet', {address: wallet, full: false})).result;
+  assert.match(r.content[0].text, /INCOMPLETE/);
+  assert.doesNotMatch(r.content[0].text, /Claimable now|Stake that can be withdrawn|create_claim_link/);
+});

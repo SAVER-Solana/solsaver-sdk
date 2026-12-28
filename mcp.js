@@ -134,7 +134,9 @@ export function createHandler(deps = {}) {
         : !!result.recoverySummary?.complete;
     const lines = [
       `Wallet ${address} · ${depth === 'full' ? 'full scan (41 sources)' : 'token-account scan'}${complete ? '' : ' · INCOMPLETE, do not rely on it'}`,
-      inv.accounts
+      !complete
+        ? 'Token-account totals are provisional. Retry before claiming.'
+        : inv.accounts
         ? `Claimable now: about ${sol(inv.grossLamports)} SOL before fees, in ${inv.accounts} token account${inv.accounts === 1 ? '' : 's'} (${inv.close} to close, ${inv.excess} with excess rent).`
         : 'No empty token accounts or excess rent to claim.',
     ];
@@ -149,9 +151,9 @@ export function createHandler(deps = {}) {
           '). May overlap with excess rent.',
       );
     const stakes = result.stakeAccounts ?? 0;
-    if (stakes)
+    if (stakes && complete)
       lines.push(
-        `Stake that can be withdrawn: about ${sol(result.stakeLamports)} SOL before fees, in ${stakes} stake account${stakes === 1 ? '' : 's'} (3% service fee).`,
+        `Stake that can be withdrawn: about ${sol(result.stakeLamports)} SOL before fees, in ${stakes} stake account${stakes === 1 ? '' : 's'} (check the fee in the review).`,
       );
     if (review.length || nonces)
       lines.push(

@@ -12,6 +12,15 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.11.2 reports stake separately from token-account rent.
+  {
+    ...shared,
+    direct: '7e7036ed6825cc13a904850aa0d03adfc1625ed9e4022be84a09c2a903c8289b',
+    eligibility: '9fb21ea9468eb0357f2928cc4a0725786bf6009e47572073fe29b67bb20dd765',
+    scan: '5d127fd7ca111de62a104c64c28794d8011188f00672258b0d9c62a4d292bab2',
+    solsaver: 'f0247671b0b0c4fcbd56765c4f08c43eb50df864c3ee91fc1b48859b934cbe45',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.11.1 with and without the long-interval timer fix. All other files must match.
   ...[
     '2cdac832e986de011cf084e91b9d0c1b4ff9890b72ab965b562ab9ec17c35b79',
