@@ -150,7 +150,12 @@ export function makeAutoRecovery({
       lock = file + '.lock';
     // Exclusive across workers using this storage. A crashed worker leaves a lock; never guess
     // whether an in-flight signer is still running.
-    const handle = await open(lock, 'wx', 0o600);
+    const handle = await open(lock, 'wx', 0o600).catch((error) => {
+      if (error.code === 'EEXIST')
+        error.message =
+          'Wallet locked. Confirm the previous worker and signer have stopped before removing only the .lock file. Keep the journal for reconciliation.';
+      throw error;
+    });
     try {
       let state;
       try {
