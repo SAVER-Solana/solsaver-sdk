@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHandler, sol, TOOLS } from 'solsaver-sdk/mcp';
@@ -29,6 +30,8 @@ test('initialize and tools/list follow MCP and never mention keys as input', asy
   });
   assert.equal(init.result.protocolVersion, '2025-03-26');
   assert.equal(init.result.serverInfo.name, 'solsaver');
+  const pkg = createRequire(import.meta.resolve('solsaver-sdk'))('./package.json');
+  assert.equal(init.result.serverInfo.version, pkg.version);
   assert.equal(
     await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }),
     null,

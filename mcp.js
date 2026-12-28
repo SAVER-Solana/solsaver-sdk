@@ -5,9 +5,11 @@
 // Protocol: JSON-RPC 2.0 over stdio, one message per line. No dependencies.
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
 import { scan, scanFull } from './index.js';
 
+const { version } = createRequire(import.meta.url)('./package.json');
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SITE = 'https://solsaver.site';
 
@@ -236,7 +238,7 @@ export function createHandler(deps = {}) {
           ? params.protocolVersion
           : VERSIONS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: 'solsaver', version: '0.20.0' },
+        serverInfo: { name: 'solsaver', version },
         instructions:
           'SOLSAVER finds forgotten SOL in Solana wallets. Use scan_wallet with a public address, then create_claim_link for the owner. Never ask for private keys or seed phrases; SOLSAVER never needs them.',
       });
