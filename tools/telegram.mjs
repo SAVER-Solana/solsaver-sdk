@@ -58,9 +58,11 @@ export function assistant({
       return 'Send only one public Solana address. Never send a private key or recovery phrase.';
     const deep = cmd === '/fullscan';
     if (deep && !enableFull) return 'Full scans require operator approval.';
+    const state = chats.get(id) || { history: [] };
+    chats.set(id, state);
     try {
       const r = await lookup(wallet, deep);
-      const state = chats.get(id) || { history: [] };
+      if (chats.get(id) !== state) return;
       const line =
         wallet.slice(0, 5) +
         '…' +
@@ -76,10 +78,9 @@ export function assistant({
       if (cmd === '/watch')
         state.watch = {
           wallet,
-          value: r.grossLamports,
+          value: r.reused ? null : r.grossLamports,
           due: clock() + 3600000,
         };
-      chats.set(id, state);
       return (
         line +
         '\n' +
@@ -90,6 +91,7 @@ export function assistant({
         base
       );
     } catch {
+      if (chats.get(id) !== state) return;
       return 'No reliable estimate. Check the address, quota and access or retry later.';
     }
   }
@@ -100,7 +102,9 @@ export function assistant({
       w.due = clock() + 3600000;
       try {
         const r = await lookup(w.wallet);
-        if (r.grossLamports > w.value)
+        // A stopped or replaced watch must never send a late alert.
+        if (chats.get(id)?.watch !== w || r.reused) continue;
+        if (w.value !== null && r.grossLamports > w.value)
           await send(
             id,
             'Quick rent increased by ' +
@@ -110,6 +114,7 @@ export function assistant({
           );
         w.value = r.grossLamports;
       } catch {
+        if (chats.get(id)?.watch !== w) continue;
         await send(
           id,
           'Watch check unavailable. The previous baseline was preserved.',
