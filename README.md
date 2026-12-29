@@ -6,7 +6,9 @@ Scan Solana wallets for recoverable account rent, inspect history and 42 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
-[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.12.0 and later include single-use routes (eight today) in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 31 modules require review or provide inventory.
+SDK 0.21.0 adds seven single-use operator paths for retired accounts across OpenBook, Serum, Pump Volume, Marginfi, Jupiter DCA, Kamino Farms and Jito. Each requires explicit authorization, fresh verification and a matching plan. Save deposits are review only. See the [operator limits](operator/README.md).
+
+[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.21.0 supports 15 modules with single-use grants in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 25 modules require review or provide inventory.
 
 ## First scan
 

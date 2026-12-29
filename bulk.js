@@ -12,6 +12,15 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.12.0 includes Save review and conditional operator closures.
+  {
+    ...shared,
+    direct: '7e7036ed6825cc13a904850aa0d03adfc1625ed9e4022be84a09c2a903c8289b',
+    eligibility: '9fb21ea9468eb0357f2928cc4a0725786bf6009e47572073fe29b67bb20dd765',
+    scan: 'b777645ee2f6b3e93fdc01b5a3425fa8ab5318d4f2e9f32196b8e122776829ce',
+    solsaver: '5c56c0defb04c8225d742bda33a896941d44055eb8d818b14ee2c3a4625c2c10',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.11.2 reports stake separately from token-account rent.
   {
     ...shared,
