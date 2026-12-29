@@ -169,7 +169,8 @@ export function rayAction(p, plan, states, rent) {
     extra = [],
     guards = [],
     outputs = [];
-  let deposits = 2 * rent;
+  let deposits = 0,
+    userDeposits = 0;
   const create = (who, a, m, idempotent) =>
     ix(
       ata,
@@ -183,9 +184,18 @@ export function rayAction(p, plan, states, rent) {
       j = 3 + 4 * i;
     const md = bytes(states[j], spl, 82);
     need(
-      md[44] === limit.decimals && md[45] === 1 && states[j + 2] === null,
+      md[44] === limit.decimals &&
+        md[45] === 1 &&
+        (states[j + 2] === null ||
+          (trading && p.allowExistingDestinations === true)),
       'RECEIVER_EXISTS',
     );
+    const existing = states[j + 2] !== null;
+    const opening = existing ? amount(states[j + 2], mint, user) : 0n;
+    if (!existing) {
+      deposits += rent;
+      userDeposits += rent;
+    }
     const old = amount(states[j + 1], mint, authority),
       prior = states[j + 3] ? amount(states[j + 3], mint, recipient) : 0n;
     const entitlement = b.readBigUInt64LE((trading ? 352 : 397) + i * 8),
@@ -220,23 +230,35 @@ export function rayAction(p, plan, states, rent) {
         transfer(user, account, mint, service, cut, limit.decimals),
       );
     }
-    guards.push(transfer(user, account, mint, account, net, limit.decimals));
+    guards.push(
+      transfer(user, account, mint, account, opening + net, limit.decimals),
+    );
     outputs.push({
       mint: String(mint),
       vault: String(vault),
       account: String(account),
       service: String(service),
+      ...(existing ? { existing: true, openingRaw: String(opening) } : {}),
       netRaw: String(net),
       serviceRaw: String(cut),
       decimals: limit.decimals,
     });
-    Object.assign(a, { old, prior, claimed, cut, net, entitlement });
+    Object.assign(a, {
+      old,
+      prior,
+      claimed,
+      cut,
+      net,
+      entitlement,
+      opening,
+      existing,
+    });
   }
   need(
     outputs.some((a) => BigInt(a.netRaw) > 0n) &&
       deposits <= p.maxDepositLamports &&
       plan.accountDepositLamports === deposits &&
-      plan.serviceDepositLamports === deposits - 2 * rent &&
+      plan.serviceDepositLamports === deposits - userDeposits &&
       plan.customerSolChangeLamports === -deposits - plan.networkFeeLamports,
     'DEPOSIT_LIMIT',
   );
@@ -301,6 +323,17 @@ export function rayAction(p, plan, states, rent) {
         const j = 3 + 4 * i,
           inc = a.entitlement - a.claimed;
         if (trading) {
+          if (a.existing) {
+            const source = bytes(states[j + 2], spl, 165);
+            source.writeBigUInt64LE(a.opening + a.net, 64);
+            need(
+              source.equals(bytes(after[j + 2], spl, 165)) &&
+                after[j + 2].lamports ===
+                  states[j + 2].lamports +
+                    (a.mint.equals(native) ? Number(a.net) : 0),
+              'RECEIVER_CHANGED',
+            );
+          }
           const data = bytes(states[j + 1], spl, 165);
           data.writeBigUInt64LE(a.old - a.claimed, 64);
           need(
@@ -320,7 +353,7 @@ export function rayAction(p, plan, states, rent) {
         need(
           bytes(after[j], spl, 82).equals(bytes(states[j], spl, 82)) &&
             amount(after[j + 1], a.mint, authority) === a.old - a.claimed &&
-            amount(after[j + 2], a.mint, user) === a.net &&
+            amount(after[j + 2], a.mint, user) === a.opening + a.net &&
             (!a.cut ||
               amount(after[j + 3], a.mint, recipient) === a.prior + a.cut),
           'TOKEN_SIMULATION',
@@ -357,12 +390,14 @@ export function checkTokenReceipt(item, keys, meta) {
       const old = read(meta.preTokenBalances),
         next = read(meta.postTokenBalances);
       need(next !== null && (!created || old === null));
+      if (key === a.account && a.existing)
+        need(old === raw(a.openingRaw), 'RECEIVER_CHANGED');
       return next - (old ?? 0n);
     };
     const cut = raw(a.serviceRaw),
       net = raw(a.netRaw);
     need(
-      delta(a.account, item.wallet, true) === net &&
+      delta(a.account, item.wallet, !a.existing) === net &&
         (!cut || delta(a.service, item.recipient) === cut) &&
         delta(
           a.vault,

@@ -304,8 +304,19 @@ test('DBC trading fees pin both mints, pool, vaults and entitlement, leaving pri
     after[j + 2] = make(pol.serviceWallet, o.serviceRaw);
   }
   a.check(after);
+  states[5] = structuredClone(after[5]);
+  assert.throws(run, /RECEIVER_EXISTS/);
+  pol.allowExistingDestinations = true;
+  plan.accountDepositLamports -= 2039280;
+  plan.customerSolChangeLamports += 2039280;
+  const recurring = run();
+  assert.throws(() => recurring.check(after), /RECEIVER_CHANGED/);
+  const updated = Buffer.from(after[5].data[0], 'base64');
+  updated.writeBigUInt64LE(1600n, 64);
+  after[5].data[0] = updated.toString('base64');
+  recurring.check(after);
   after[4].lamports--;
-  assert.throws(() => a.check(after), /BAD_DBC_DEBIT/);
+  assert.throws(() => recurring.check(after), /BAD_DBC_DEBIT/);
   plan.assets[0].claimedRaw = '999';
   assert.throws(run, /TOKEN_LIMIT/);
   b[104] ^= 1;
