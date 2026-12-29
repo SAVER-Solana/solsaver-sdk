@@ -475,7 +475,11 @@ In a private, authenticated server route, after an explicit request from the own
 
 ```js
 const { url, expiresAt } = await result.createReviewLink()
+// Or open Claim all once the owner connects the scanned wallet:
+const claim = await result.createReviewLink({ claimAll: true })
 ```
+
+With `claimAll: true`, the page opens Claim all with everything the full check can claim on the web, from every source, as soon as the owner connects the scanned wallet. Nothing is signed or sent until the owner reviews and approves each transaction in the wallet. When the report has nothing for Claim all, the link opens the report as usual.
 
 Show the link only to that owner. Anyone holding it can open the report once. Keep it out of logs, bots in shared channels and link previews. The expiry is Unix time in milliseconds. Server restarts can invalidate the link earlier. Request a new scan if the report expires.
 

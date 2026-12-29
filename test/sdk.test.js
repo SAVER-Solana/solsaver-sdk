@@ -299,6 +299,26 @@ test('review attribution is opt-in, uses only first-party POST and never enters 
     code: 'INTEGRATION_REQUIRED',
   });
 });
+test('a Claim all review link asks for Claim all and sends no accounts', async (t) => {
+  const bodies = [];
+  mock(t, (url, init) => {
+    if (url.endsWith('/wallet-handoff')) {
+      bodies.push(JSON.parse(init.body));
+      return { token: id, expiresAt: Date.now() + 10000 };
+    }
+    return report();
+  });
+  const r = await scan(wallet);
+  await r.createReviewLink();
+  await r.createReviewLink({ claimAll: true });
+  assert.deepEqual(bodies, [
+    { purpose: 'browser' },
+    { purpose: 'browser', recovery: { recoverAll: true } },
+  ]);
+  await assert.rejects(r.createReviewLink({ claimAll: 'yes' }), {
+    code: 'INVALID_OPTIONS',
+  });
+});
 test('monitor respects active wallets, fee assumptions and never submits anything', async (t) => {
   const { monitor } = await import('solsaver-sdk');
   mock(t, (url) => {

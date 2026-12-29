@@ -347,9 +347,17 @@ function reviewLink(id, integrationKey) {
   return async function createReviewLink(options = {}) {
     const attribute = options.attribute === true;
     check(!attribute || integrationKey, 'INTEGRATION_REQUIRED');
+    check(
+      options.claimAll === undefined || typeof options.claimAll === 'boolean',
+      'INVALID_OPTIONS',
+    );
     const link = await request(
       '/' + id + '/wallet-handoff',
-      { purpose: 'browser' },
+      // claimAll: after the owner connects the scanned wallet, the page opens Claim all with
+      // everything it can claim, for review and approval in the wallet. No accounts are sent.
+      options.claimAll === true
+        ? { purpose: 'browser', recovery: { recoverAll: true } }
+        : { purpose: 'browser' },
       deadline(options),
       true,
       '/api/scans',

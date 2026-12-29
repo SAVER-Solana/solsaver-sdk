@@ -47,9 +47,13 @@ export interface Scan extends Summary {
   };
   readonly bulkInventory: BulkInventory;
   prepareBulk(policy: BulkPolicy): Promise<BulkJob>;
-  /** Private one-time link. expiresAt is Unix time in milliseconds. */
+  /**
+   * Private one-time link. expiresAt is Unix time in milliseconds. With claimAll, the page opens
+   * Claim all after the owner connects the scanned wallet, when the full check found something
+   * it can claim; the owner still reviews and approves every transaction in the wallet.
+   */
   createReviewLink(
-    options?: Options & { attribute?: boolean },
+    options?: Options & { attribute?: boolean; claimAll?: boolean },
   ): Promise<{ url: string; expiresAt: number }>;
 }
 export declare class SolsaverError extends Error {
