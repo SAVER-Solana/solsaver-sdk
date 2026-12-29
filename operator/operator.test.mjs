@@ -324,7 +324,7 @@ test('CLI defaults fail closed and maps the complete registry', async () => {
     expectedModules,
   );
   assert.equal(rows.filter((r) => r.mode === 'bulk').length, 2);
-  assert.equal(rows.filter((r) => r.mode === 'manual-or-inventory').length, 26);
+  assert.equal(rows.filter((r) => r.mode === 'manual-or-inventory').length, 25);
   await assert.rejects(main(['execute', 'relative.json']), /USAGE/);
   await assert.rejects(main(['preview', '/tmp/x.json', '--execute']), /USAGE/);
   await assert.rejects(runRetired({}, { intervalMs: 0 }), /INVALID_INTERVAL/);
@@ -556,4 +556,75 @@ test('rent closures bind owner, balances, expiry and non-delegation independentl
       assert.throws(() => read(b));
     }
   }
+});
+
+test('DCA combines only the order and two empty vaults, preserving user balances', async () => {
+  const { dcaAction, dcaState, DCA, address } = await import('./verify.mjs');
+  const token = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+  const ata = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+  const encode = (b, owner = String(token)) => ({
+    ...src,
+    owner,
+    data: [b.toString('base64'), 'base64'],
+  });
+  const mints = [0, 1].map(() => Keypair.generate().publicKey);
+  const b = Buffer.alloc(289);
+  Buffer.from(hash('account:Dca'), 'hex').copy(b, 0, 0, 8);
+  user.publicKey.toBuffer().copy(b, 8);
+  const tokens = [];
+  for (let i = 0; i < 4; i++) {
+    const m = mints[i % 2],
+      o = i < 2 ? key : user.publicKey;
+    if (i < 2) {
+      m.toBuffer().copy(b, 40 + 32 * i);
+      key.constructor
+        .findProgramAddressSync(
+          [o.toBuffer(), token.toBuffer(), m.toBuffer()],
+          ata,
+        )[0]
+        .toBuffer()
+        .copy(b, 184 + 32 * i);
+    }
+    const t = Buffer.alloc(165);
+    m.toBuffer().copy(t);
+    o.toBuffer().copy(t, 32);
+    t[108] = 1;
+    tokens.push(t);
+  }
+  const mint = Buffer.alloc(82);
+  mint[45] = 1;
+  const rows = [
+    src,
+    src,
+    encode(b, DCA),
+    ...tokens.map((t) => encode(t)),
+    encode(mint),
+    encode(mint),
+  ];
+  const keys = [
+    wallet,
+    serviceWallet,
+    account,
+    ...dcaState(account, rows[2]).keys,
+  ];
+  const policy = {
+    ...p,
+    kind: 'jupiter-dca-close',
+    grossLamports: 6000000,
+    dataHash: hash(b),
+  };
+  const ix = dcaAction(policy, keys, rows);
+  assert.equal(ix.closed.length, 3);
+  const after = [...rows];
+  after.fill(null, 2, 5);
+  ix.check(after);
+  assert.throws(() => ix.check(rows));
+  tokens[2][64] = 1;
+  after[5] = encode(tokens[2]);
+  assert.throws(() => ix.check(after));
+  tokens[0][64] = 1;
+  rows[3] = encode(tokens[0]);
+  assert.throws(() => dcaAction(policy, keys, rows));
+  b[120] = 1;
+  assert.throws(() => dcaState(account, encode(b, DCA)), /ACTIVE_DCA/);
 });

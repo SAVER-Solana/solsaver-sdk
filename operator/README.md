@@ -41,7 +41,7 @@ No key or network request is needed to print the map. The [42 modules](../module
 | raydium-launchlab, meteora-dbc-creator | Review creator balances and token destinations |
 | raydium-farm-3, raydium-farm-5, raydium-farm-6 | Farm inventory |
 | orca-standard-positions, orca-bundled-positions, meteora-dlmm-position-v2, meteora-damm-v2-positions | Review liquidity, rewards and positions |
-| jupiter-dca, jupiter-limit-v1 | Review DCA or orders. Conditional empty DCA closure only |
+| jupiter-dca, jupiter-limit-v1 | Review DCA or orders. jupiter-dca-close when enabled, only for empty orders with two empty classic SPL vaults and existing customer ATAs. Use the combined grossLamports from fingerprint |
 | kamino-obligations, kamino-farms | Review debt, stake and rewards. kamino-farm-close for empty, non-delegated farms when enabled |
 | jito-claim-status | jito-claim-close for expired, already claimed records paid for by this wallet, when enabled |
 | liquid-staking-holdings | Inventory including recognized liquid staking tokens |

@@ -17,6 +17,7 @@ export const sources = Object.freeze({
   'marginfi-close': 'marginfi-accounts',
   'pump-volume-close': 'pump-volume-accounts',
   'jito-claim-close': 'jito-claim-status',
+  'jupiter-dca-close': 'jupiter-dca',
   'kamino-farm-close': 'kamino-farms',
   'lut-close': 'lookup-table-authority',
   'buffer-close': 'program-buffers',
@@ -424,4 +425,133 @@ export function verify(p, plan, ix, fee) {
     'MESSAGE_CHANGED',
   );
   return { tx, net, service, fee };
+}
+
+// DCA rent includes two vaults. Only canonical, empty classic SPL vaults qualify.
+// Customer ATAs must exist already and must be unchanged after simulation.
+export const DCA = 'DCA265Vj8a9CEuX1eb1LWRnDT7uK6q1xMipnNyatn23M';
+const token = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const associated = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+function decoded(row, owner, size) {
+  need(
+    row?.executable === false &&
+      row.owner === owner &&
+      natural(row.lamports) &&
+      row.lamports > 0 &&
+      row.data[1] === 'base64',
+  );
+  const data = Buffer.from(row.data[0], 'base64');
+  need(data.length === size && data.toString('base64') === row.data[0]);
+  return data;
+}
+export function dcaState(account, row) {
+  const data = decoded(row, DCA, 289);
+  const pk = (i) => new PublicKey(data.subarray(i, i + 32));
+  const key = address(account),
+    user = pk(8),
+    mints = [pk(40), pk(72)];
+  const u = (i) => data.readBigUInt64LE(i);
+  need(
+    data.subarray(0, 8).toString('hex') === hash('account:Dca').slice(0, 16) &&
+      u(120) === u(128) + u(144) &&
+      u(152) === u(136) &&
+      [176, 264, 272].every((i) => u(i) === 0n) &&
+      mints.every(
+        (m) => String(m) !== 'So11111111111111111111111111111111111111112',
+      ),
+    'ACTIVE_DCA',
+  );
+  const atas = (owner) =>
+    mints.map(
+      (m) =>
+        PublicKey.findProgramAddressSync(
+          [owner.toBuffer(), token.toBuffer(), m.toBuffer()],
+          associated,
+        )[0],
+    );
+  const vaults = atas(key),
+    destinations = atas(user);
+  need(vaults[0].equals(pk(184)) && vaults[1].equals(pk(216)));
+  const keys = [...vaults, ...destinations, ...mints].map(String);
+  need(new Set([...keys, account, String(user)]).size === 8);
+  return { key, user, mints, vaults, destinations, keys, dataHash: hash(data) };
+}
+export function dcaAction(p, keys, rows) {
+  const {
+    key,
+    user,
+    mints,
+    vaults,
+    destinations,
+    keys: extra,
+    dataHash,
+  } = dcaState(p.account, rows[2]);
+  need(
+    String(user) === p.wallet &&
+      dataHash === p.dataHash &&
+      keys.length === 9 &&
+      new Set(keys).size === 9 &&
+      extra.every((k, i) => keys[i + 3] === k),
+  );
+  const closed = rows
+    .slice(2, 5)
+    .map((r, i) => ({ address: keys[i + 2], lamports: r.lamports }));
+  const gross = closed.reduce((n, r) => n + r.lamports, 0);
+  need(natural(gross) && gross === p.grossLamports);
+  for (let i = 0; i < 4; i++) {
+    const d = decoded(rows[3 + i], String(token), 165);
+    need(
+      d.subarray(0, 32).equals(mints[i % 2].toBuffer()) &&
+        d.subarray(32, 64).equals((i < 2 ? key : user).toBuffer()) &&
+        (i >= 2 || d.readBigUInt64LE(64) === 0n) &&
+        d.readUInt32LE(72) === 0 &&
+        d[108] === 1 &&
+        d.readUInt32LE(109) === 0 &&
+        d.readBigUInt64LE(121) === 0n &&
+        d.readUInt32LE(129) === 0,
+    );
+  }
+  for (const row of rows.slice(7, 9))
+    need(decoded(row, String(token), 82)[45] === 1);
+  const programId = address(DCA);
+  const event = PublicKey.findProgramAddressSync(
+    [Buffer.from('__event_authority')],
+    programId,
+  )[0];
+  const all = [
+    user,
+    key,
+    ...mints,
+    ...vaults,
+    ...destinations,
+    SystemProgram.programId,
+    token,
+    associated,
+    event,
+    programId,
+  ];
+  const ix = new TransactionInstruction({
+    programId,
+    data: Buffer.from(hash('global:close_dca').slice(0, 16), 'hex'),
+    keys: all.map((pubkey, i) => ({
+      pubkey,
+      isSigner: i === 0,
+      isWritable: [0, 1, 4, 5, 6, 7].includes(i),
+    })),
+  });
+  ix.closed = closed;
+  ix.check = (after) => {
+    need(
+      [2, 3, 4].every((i) => after[i] === null || after[i]?.lamports === 0) &&
+        [5, 6].every(
+          (i) =>
+            after[i]?.lamports === rows[i].lamports &&
+            decoded(after[i], String(token), 165).equals(
+              decoded(rows[i], String(token), 165),
+            ),
+        ),
+      'DCA_SIMULATION_MISMATCH',
+    );
+  };
+  return ix;
 }

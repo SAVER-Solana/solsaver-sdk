@@ -21,6 +21,9 @@ import {
   need,
   address,
   sources,
+  DCA,
+  dcaState,
+  dcaAction,
   hash,
 } from './verify.mjs';
 const day = () => new Date().toISOString().slice(0, 10);
@@ -68,6 +71,23 @@ export async function fingerprint(account, rpcUrl, signal) {
     { commitment: 'finalized', encoding: 'base64' },
   ]);
   need(v && !v.executable && natural(v.lamports) && v.data[1] === 'base64');
+  if (v.owner === DCA) {
+    const state = dcaState(account, v);
+    const keys = [String(state.user), DCA, account, ...state.keys];
+    const { value: rows } = await rpc('getMultipleAccounts', [
+      keys,
+      { commitment: 'finalized', encoding: 'base64' },
+    ]);
+    const grossLamports = rows.slice(2, 5).reduce((n, r) => n + r.lamports, 0);
+    const result = {
+      account,
+      owner: v.owner,
+      grossLamports,
+      dataHash: state.dataHash,
+    };
+    const ix = dcaAction({ ...result, wallet: keys[0] }, keys, rows);
+    return { ...result, closed: ix.closed };
+  }
   return {
     account,
     owner: v.owner,
@@ -102,9 +122,12 @@ function validate(p) {
   need(
     natural(p.feeBps) &&
       p.feeBps <=
-        ({ 'wsol-unwrap': 0, 'stake-withdraw': 300, 'vote-withdraw': 1000 }[
-          p.kind
-        ] ?? 2000),
+        ({
+          'pump-volume-close': 1000,
+          'wsol-unwrap': 0,
+          'stake-withdraw': 300,
+          'vote-withdraw': 1000,
+        }[p.kind] ?? 2000),
   );
   need(
     [
@@ -165,12 +188,23 @@ async function reconcile(item, rpc, signal) {
   };
   need(
     delta(item.wallet) === item.net &&
-      (item.outputs
-        ? delta(item.account) === 0
-        : delta(item.account) === -item.gross &&
-          (item.kind === 'pump-creator'
-            ? m.postBalances[keys.indexOf(item.account)] === item.rent
-            : m.postBalances[keys.indexOf(item.account)] === 0)) &&
+      (item.kind === 'jupiter-dca-close'
+        ? item.closed?.length === 3 &&
+          item.closed[0].address === item.account &&
+          new Set(item.closed.map((r) => r.address)).size === 3 &&
+          item.closed.reduce((n, r) => n + r.lamports, 0) === item.gross &&
+          item.closed.every(
+            (r) =>
+              natural(r.lamports) &&
+              delta(r.address) === -r.lamports &&
+              m.postBalances[keys.indexOf(r.address)] === 0,
+          )
+        : item.outputs
+          ? delta(item.account) === 0
+          : delta(item.account) === -item.gross &&
+            (item.kind === 'pump-creator'
+              ? m.postBalances[keys.indexOf(item.account)] === item.rent
+              : m.postBalances[keys.indexOf(item.account)] === 0)) &&
       (!item.service || delta(item.recipient) === item.service),
     'SETTLEMENT_MISMATCH',
   );
@@ -263,6 +297,7 @@ export async function recoverOne({
       s.day = day();
       s.reserved = '0';
     }
+    const dca = p.kind === 'jupiter-dca-close';
     const ray = p.kind === 'raydium-creator',
       pump = p.kind === 'pump-creator';
     const grant = hash(
@@ -328,7 +363,11 @@ export async function recoverOne({
                   'pump-volume-close',
                 ].includes(p.kind)
                   ? r.closable === true
-                  : ['jito-claim-close', 'kamino-farm-close'].includes(p.kind)
+                  : [
+                        'jito-claim-close',
+                        'kamino-farm-close',
+                        'jupiter-dca-close',
+                      ].includes(p.kind)
                     ? r.rentOnlyCandidate === true && r.pilotReview === true
                     : true),
             ),
@@ -361,6 +400,13 @@ export async function recoverOne({
           plan.transaction.length <= 1644,
       );
       const keys = [p.wallet, p.serviceWallet, p.account];
+      if (dca) {
+        const first = await rpc('getAccountInfo', [
+          p.account,
+          { encoding: 'base64', commitment: 'confirmed' },
+        ]);
+        keys.push(...dcaState(p.account, first.value).keys);
+      }
       if (ray) {
         const pool = (
           await rpc('getAccountInfo', [
@@ -414,17 +460,19 @@ export async function recoverOne({
         ]);
         return { ...row.value, address: farm };
       };
-      const ix = ray
-        ? rayAction(p, plan, before, rent)
-        : pump
-          ? pumpAction(p, before[2], rent)
-          : action(
-              p,
-              before[2],
-              epoch,
-              context.slot,
-              await readFarm(before[2]),
-            );
+      const ix = dca
+        ? dcaAction(p, keys, before)
+        : ray
+          ? rayAction(p, plan, before, rent)
+          : pump
+            ? pumpAction(p, before[2], rent)
+            : action(
+                p,
+                before[2],
+                epoch,
+                context.slot,
+                await readFarm(before[2]),
+              );
       const fee = (
         await rpc('getFeeForMessage', [
           Transaction.from(Buffer.from(plan.transaction, 'base64'))
@@ -464,7 +512,7 @@ export async function recoverOne({
                 : v.accounts[2] === null || v.accounts[2].lamports === 0),
           'SIMULATION_MISMATCH',
         );
-        if (ray) ix.check(v.accounts);
+        if (ray || dca) ix.check(v.accounts);
         check();
         need(Date.now() < plan.expiresAt, 'STALE_PLAN');
       };
@@ -500,19 +548,35 @@ export async function recoverOne({
         'SIGNATURE_MISMATCH',
       );
       await simulate(plan.transaction);
-      const fresh = (
-        await rpc('getAccountInfo', [
-          p.account,
+      if (dca) {
+        const refreshed = await rpc('getMultipleAccounts', [
+          keys,
           {
             encoding: 'base64',
             commitment: 'confirmed',
             minContextSlot: context.slot,
           },
-        ])
-      ).value;
-      if (ray) poolState(p, fresh);
-      else if (pump) pumpAction(p, fresh, rent);
-      else action(p, fresh, epoch, context.slot, await readFarm(fresh));
+        ]);
+        const again = dcaAction(p, keys, refreshed.value);
+        need(
+          again.closed.every((r, i) => r.lamports === ix.closed[i].lamports),
+          'SOURCE_CHANGED',
+        );
+      } else {
+        const fresh = (
+          await rpc('getAccountInfo', [
+            p.account,
+            {
+              encoding: 'base64',
+              commitment: 'confirmed',
+              minContextSlot: context.slot,
+            },
+          ])
+        ).value;
+        if (ray) poolState(p, fresh);
+        else if (pump) pumpAction(p, fresh, rent);
+        else action(p, fresh, epoch, context.slot, await readFarm(fresh));
+      }
       check();
       s.reserved = String(BigInt(s.reserved) + BigInt(fee));
       s.consumed.push(grant);
@@ -529,7 +593,13 @@ export async function recoverOne({
         fee,
         service,
         gross: p.grossLamports,
-        ...(ray ? { outputs: ix.outputs } : pump ? { rent } : {}),
+        ...(dca
+          ? { closed: ix.closed }
+          : ray
+            ? { outputs: ix.outputs }
+            : pump
+              ? { rent }
+              : {}),
       };
       await save(stateDir, file, s);
       check();
