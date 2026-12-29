@@ -340,7 +340,7 @@ For `BELOW_BULK_THRESHOLD` or `BULK_NOT_AVAILABLE`, offer private web review. On
 
 ## Optional mainnet execution for operators
 
-**This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. Use SDK 0.20.3 or later with CLI 1.11.2 below. Install the exact optional CLI source alongside the SDK and commit your lockfile.
+**This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. Use SDK 0.20.4 or later with CLI 1.11.2 below. Install the exact optional CLI source alongside the SDK and commit your lockfile.
 
 ```sh
 npm install github:SAVER-Solana/solsaver-cli#25907666f068f781ad175db6e684d1bca080c8f4
