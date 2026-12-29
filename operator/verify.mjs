@@ -11,6 +11,8 @@ import {
 } from '@solana/web3.js';
 
 export const sources = Object.freeze({
+  'launch-sol': 'raydium-launchlab',
+  'dbc-surplus': 'meteora-dbc-creator',
   'pump-creator': 'pump-creator-fees',
   'raydium-creator': 'raydium-cpmm-creator',
   'openorders-close': Object.freeze(['openbook-v1', 'serum-v3']),
@@ -408,7 +410,12 @@ export function verify(p, plan, ix, fee) {
   }).add(
     ComputeBudgetProgram.setComputeUnitLimit({ units }),
     ComputeBudgetProgram.setComputeUnitPrice({ microLamports: price }),
-    ...(ray ? ix.instructions : [ix]),
+    ...(ray ||
+    p.kind === 'launch-sol' ||
+    p.kind === 'dbc-surplus' ||
+    (p.kind === 'pump-creator' && p.includePumpSwap === true)
+      ? ix.instructions
+      : [ix]),
   );
   if (service)
     tx.add(

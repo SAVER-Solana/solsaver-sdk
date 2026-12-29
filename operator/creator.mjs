@@ -297,3 +297,224 @@ export function checkTokenReceipt(item, keys, meta) {
     );
   }
 }
+
+// Native creator payouts only. A new, temporary WSOL ATA is mandatory.
+// Derive every address locally, including legacy LaunchLab vaults.
+const native = address('So11111111111111111111111111111111111111112');
+const launch = address('LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj');
+const launchAuth = address('9sHpTfmVpCfP2zexRNK6j38NBchMv1RWpdXPK5NEcZan');
+const amm = address('pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA');
+const dbc = address('dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN');
+const tag = (name) => Buffer.from(hash(name).slice(0, 16), 'hex');
+export function payoutKeys(p, source) {
+  const wallet = address(p.wallet),
+    key = address(p.account),
+    temp = associated(wallet, native);
+  if (p.kind === 'launch-sol') {
+    need(
+      [
+        pda(launch, 'creator_fee_vault_seed', wallet, native),
+        pda(launch, wallet, native),
+      ].some((a) => a.equals(key)),
+      'BAD_VAULT',
+    );
+    return [String(temp)];
+  }
+  if (p.kind === 'pump-creator') {
+    need(
+      p.includePumpSwap === true &&
+        key.equals(pda(pump, 'creator-vault', wallet)),
+    );
+    return [
+      String(associated(pda(amm, 'creator_vault', wallet), native)),
+      String(temp),
+    ];
+  }
+  need(p.kind === 'dbc-surplus');
+  const d = bytes(source, dbc, 424),
+    config = pk(d, 72),
+    base = pk(d, 136);
+  const sorted = [base, native].sort((a, b) =>
+    Buffer.compare(b.toBuffer(), a.toBuffer()),
+  );
+  need(
+    d.subarray(0, 8).equals(tag('account:VirtualPool')) &&
+      hash(d) === p.dataHash &&
+      pk(d, 104).equals(wallet) &&
+      d[305] === 1 &&
+      d[310] === 0 &&
+      !base.equals(native) &&
+      pda(dbc, 'pool', config, ...sorted).equals(key) &&
+      pk(d, 168).equals(pda(dbc, 'token_vault', base, key)) &&
+      pk(d, 200).equals(pda(dbc, 'token_vault', native, key)),
+    'BAD_DBC_POOL',
+  );
+  return [String(config), String(pk(d, 200)), String(temp)];
+}
+export function payoutAction(p, keys, rows, rent, zeroRent) {
+  const wallet = address(p.wallet),
+    key = address(p.account),
+    temp = associated(wallet, native);
+  const extra = payoutKeys(p, rows[2]);
+  need(
+    keys.length === 3 + extra.length &&
+      rows.length === keys.length &&
+      new Set(keys).size === keys.length &&
+      extra.every((k, i) => k === keys[i + 3]),
+  );
+  need(
+    rows.at(-1) === null &&
+      natural(rent) &&
+      rent > 0 &&
+      natural(p.maxDepositLamports) &&
+      rent <= p.maxDepositLamports &&
+      p.maxDepositLamports <= 10000000,
+    'TEMP_ACCOUNT_REQUIRED',
+  );
+  const swap = p.kind === 'pump-creator',
+    surplus = p.kind === 'dbc-surplus';
+  const at = keys.length - 2,
+    vault = address(keys[at]),
+    row = rows[at];
+  const auth = swap
+    ? pda(amm, 'creator_vault', wallet)
+    : surplus
+      ? pda(dbc, 'pool_authority')
+      : launchAuth;
+  const balance = amount(row, native, auth),
+    data = bytes(row, spl, 165);
+  need(
+    data.readUInt32LE(109) === 1 &&
+      data.readBigUInt64LE(121) === 0n &&
+      balance + data.readBigUInt64LE(113) === BigInt(row.lamports),
+  );
+  let debit = balance,
+    other = 0,
+    collectIx;
+  const instructions = [],
+    debits = [];
+  if (swap) {
+    need(hash(data) === p.ammDataHash && natural(zeroRent) && zeroRent > 0);
+    const raw = rows[2] === null ? Buffer.alloc(0) : bytes(rows[2], sys, 0);
+    need(hash(raw) === p.dataHash);
+    other = Math.max(0, (rows[2]?.lamports ?? 0) - zeroRent);
+    if (other) {
+      instructions.push(
+        pumpAction({ ...p, grossLamports: other }, rows[2], zeroRent),
+      );
+      debits.push({ account: p.account, amount: other, remaining: zeroRent });
+    }
+    collectIx = ix(
+      amm,
+      [
+        native,
+        spl,
+        wallet,
+        auth,
+        vault,
+        temp,
+        pda(amm, '__event_authority'),
+        amm,
+      ],
+      [4, 5],
+      [],
+      Buffer.from('a039592ab58b2b42', 'hex'),
+    );
+  } else if (surplus) {
+    const config = bytes(rows[3], dbc, 1048),
+      pool = bytes(rows[2], dbc, 424);
+    need(
+      config.subarray(0, 8).equals(tag('account:PoolConfig')) &&
+        pk(config, 8).equals(native) &&
+        config[238] === 0 &&
+        config[245] <= 100 &&
+        hash(config) === p.configDataHash,
+    );
+    debit =
+      ((((pool.readBigUInt64LE(240) - config.readBigUInt64LE(264)) * 80n) /
+        100n) *
+        BigInt(config[245])) /
+      100n;
+    need(debit >= 1000000n);
+    collectIx = ix(
+      dbc,
+      [
+        auth,
+        address(keys[3]),
+        key,
+        temp,
+        vault,
+        native,
+        wallet,
+        spl,
+        pda(dbc, '__event_authority'),
+        dbc,
+      ],
+      [2, 3, 4],
+      [6],
+      tag('global:creator_withdraw_surplus'),
+    );
+  } else {
+    need(hash(data) === p.dataHash);
+    collectIx = ix(
+      launch,
+      [wallet, auth, key, temp, native, spl, sys, ata],
+      [0, 2, 3],
+      [0],
+      Buffer.from('1a618acb84ab8dfc', 'hex'),
+    );
+  }
+  need(
+    debit > 0n &&
+      debit <= balance &&
+      BigInt(p.grossLamports) === debit + BigInt(other),
+    'PAYOUT_CHANGED',
+  );
+  debits.push({
+    account: String(vault),
+    amount: Number(debit),
+    remaining: row.lamports - Number(debit),
+  });
+  instructions.push(
+    ix(
+      ata,
+      [wallet, temp, wallet, native, sys, spl],
+      [0, 1],
+      [0],
+      Buffer.alloc(0),
+    ),
+    collectIx,
+  );
+  if (!swap) instructions.push(transfer(wallet, temp, native, temp, debit, 9));
+  instructions.push(
+    ix(spl, [temp, wallet, wallet], [0, 1], [2], Buffer.from([9])),
+  );
+  const check = (after) => {
+    const end = after.at(-1);
+    need(end === null || (end?.lamports === 0 && end.owner === String(sys)));
+    const expected = Buffer.from(data);
+    expected.writeBigUInt64LE(balance - debit, 64);
+    need(
+      bytes(after[at], spl, 165).equals(expected) &&
+        after[at].lamports === row.lamports - Number(debit),
+      'VAULT_MISMATCH',
+    );
+    if (swap) {
+      if (rows[2] === null) need(after[2] === null || after[2]?.lamports === 0);
+      else
+        need(
+          bytes(after[2], sys, 0).length === 0 &&
+            after[2].lamports === rows[2].lamports - other,
+        );
+    }
+    if (surplus) {
+      const pool = bytes(rows[2], dbc, 424);
+      pool[310] = 1;
+      need(
+        bytes(after[2], dbc, 424).equals(pool) &&
+          after[2].lamports === rows[2].lamports,
+      );
+    }
+  };
+  return { instructions, check, debits, temp: String(temp), deposits: rent };
+}

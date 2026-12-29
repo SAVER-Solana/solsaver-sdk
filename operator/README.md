@@ -33,12 +33,12 @@ No key or network request is needed to print the map. The [42 modules](../module
 | stake-staker-authority, program-data | Inventory only |
 | openbook-v1, serum-v3 | openorders-close only for empty accounts with no open orders, funds or rebates |
 | raydium-clmm, raydium-locked-clmm, raydium-locked-cpmm | Review position, lock and creator rights |
-| pump-creator-fees | pump-creator for native SOL only. Excludes PumpSwap and combined claims |
+| pump-creator-fees | pump-creator for native SOL, with optional explicit PumpSwap authorization |
 | raydium-cpmm-creator | raydium-creator for two classic SPL mints with fresh wallet destinations |
 | pump-volume-accounts | pump-volume-close for empty Pump.fun accounts only. No pending rewards or cashback |
 | magiceden-bid-escrow, tensor-offers | Review active bids and escrow |
 | candy-machines, candy-machines-v2 | Review mint activity and authority |
-| raydium-launchlab, meteora-dbc-creator | Review creator balances and token destinations |
+| raydium-launchlab, meteora-dbc-creator | launch-sol for native fees, dbc-surplus for eligible migrated pools when enabled |
 | raydium-farm-3, raydium-farm-5, raydium-farm-6 | Farm inventory |
 | orca-standard-positions, orca-bundled-positions, meteora-dlmm-position-v2, meteora-damm-v2-positions | Review liquidity, rewards and positions |
 | jupiter-dca, jupiter-limit-v1 | Review DCA or orders. jupiter-dca-close when enabled, only for empty orders with two empty classic SPL vaults and existing customer ATAs. Use the combined grossLamports from fingerprint |
@@ -90,6 +90,10 @@ The separate execute command requires execute true in the policy as well. Previe
 Use the same wallet, service wallet, data hash, fee rate, network limits, lock and expiry as above. Replace retired with `authorizeCreatorFees: true`. Each creator grant covers one account, kind and fixed expiry. Never calculate a rolling expiry. A new collection needs a separately approved grant. Changing pool data requires a fresh review.
 
 - For `pump-creator`, pin the creator vault as account. Use its independently verified balance **minus** the zero-byte rent exemption for grossLamports. The fingerprint reports the full balance. Specify a positive minNetLamports and a maxServiceLamports.
+- From SDK 0.22.0, use `launch-sol` for a current or legacy Raydium LaunchLab WSOL vault. Pin the raw vault data hash and the token amount as grossLamports. The vault rent stays in place.
+- To include PumpSwap in `pump-creator`, explicitly set includePumpSwap to true. Pin ammDataHash to the raw WSOL vault data hash, dataHash to the hash of empty bytes for the system vault, and grossLamports to the combined payout. A positive PumpSwap balance is required.
+- `dbc-surplus` is a one-time payout after migration, subject to server availability. Pin dataHash to the virtual pool and configDataHash to its config. Verify the creator share and pin it as grossLamports.
+- For these three WSOL paths set maxDepositLamports (at most 10000000) to cover one temporary account. An existing WSOL account blocks the route. Preview shows the temporary amount returned in the same transaction. No token sales.
 - For `raydium-creator`, pin the pool as account. Omit grossLamports, minNetLamports and maxServiceLamports. Specify maxDepositLamports (at most 10000000) and an assets array in pool order. Each entry must include mint, integer decimals, minNetRaw and maxServiceRaw. Supply both raw token limits as unsigned decimal strings. At least one minimum must be positive. Existing wallet destination accounts are refused. The wallet spends SOL on the network and on up to four token accounts including service destinations. Deposits are capped per grant separately from the daily network budget. Tokens have no guaranteed SOL value. Value them independently before granting permission.
 
 ## SDK integration

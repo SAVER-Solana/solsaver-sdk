@@ -116,3 +116,129 @@ test('Pump creator vault must belong to the approved wallet and preserve rent', 
     pumpAction({ ...p, wallet: pol.serviceWallet }, v, 890880),
   );
 });
+
+test('native creator claims preserve vault rent and close only a fresh temporary ATA', async () => {
+  const { payoutKeys, payoutAction } = await import('./creator.mjs');
+  const key = (s) => new PublicKey(s),
+    user = key(sample().pol.wallet),
+    token = key('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+  const mint = key('So11111111111111111111111111111111111111112'),
+    sys = SystemProgram.programId;
+  const launch = key('LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj'),
+    amm = key('pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA'),
+    dbc = key('dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN');
+  const pump = key('6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P');
+  const derive = (program, ...seeds) =>
+    PublicKey.findProgramAddressSync(
+      seeds.map((s) => (typeof s === 'string' ? Buffer.from(s) : s.toBuffer())),
+      program,
+    )[0];
+  const row = (program, b, lamports = 2039280) => ({
+    owner: String(program),
+    executable: false,
+    data: [b.toString('base64'), 'base64'],
+    lamports,
+  });
+  const tag = (name) =>
+    Buffer.from(hash('account:' + name).slice(0, 16), 'hex');
+  for (const type of [
+    'launch-sol',
+    'legacy',
+    'pump-creator',
+    'combined',
+    'dbc-surplus',
+  ]) {
+    const swap = ['pump-creator', 'combined'].includes(type),
+      surplus = type === 'dbc-surplus',
+      combined = type === 'combined';
+    const b = Buffer.alloc(165),
+      pool = Buffer.alloc(424),
+      config = Buffer.alloc(1048);
+    const auth = swap
+      ? derive(amm, 'creator_vault', user)
+      : surplus
+        ? derive(dbc, 'pool_authority')
+        : key('9sHpTfmVpCfP2zexRNK6j38NBchMv1RWpdXPK5NEcZan');
+    mint.toBuffer().copy(b);
+    auth.toBuffer().copy(b, 32);
+    b[108] = 1;
+    b[109] = 1;
+    b.writeBigUInt64LE(2039280n, 113);
+    b.writeBigUInt64LE(2000000n, 64);
+    const vault = row(token, b, 4039280);
+    let account = swap
+      ? derive(pump, 'creator-vault', user)
+      : type === 'legacy'
+        ? derive(launch, user, mint)
+        : derive(launch, 'creator_fee_vault_seed', user, mint);
+    if (surplus) {
+      const c = launch,
+        base = amm;
+      account = derive(
+        dbc,
+        'pool',
+        c,
+        ...[mint, base].sort((a, b) =>
+          Buffer.compare(b.toBuffer(), a.toBuffer()),
+        ),
+      );
+      tag('VirtualPool').copy(pool);
+      tag('PoolConfig').copy(config);
+      mint.toBuffer().copy(config, 8);
+      config[245] = 100;
+      c.toBuffer().copy(pool, 72);
+      user.toBuffer().copy(pool, 104);
+      base.toBuffer().copy(pool, 136);
+      derive(dbc, 'token_vault', base, account).toBuffer().copy(pool, 168);
+      derive(dbc, 'token_vault', mint, account).toBuffer().copy(pool, 200);
+      pool[305] = 1;
+      pool.writeBigUInt64LE(2500000n, 240);
+    }
+    const p = {
+      kind: swap ? 'pump-creator' : surplus ? 'dbc-surplus' : 'launch-sol',
+      wallet: String(user),
+      account: String(account),
+      includePumpSwap: swap,
+      ammDataHash: hash(b),
+      configDataHash: hash(config),
+      dataHash: hash(swap ? Buffer.alloc(0) : surplus ? pool : b),
+      maxDepositLamports: 2100000,
+      grossLamports: combined ? 3000000 : 2000000,
+    };
+    const rows = [
+      null,
+      null,
+      ...(swap
+        ? [combined ? row(sys, Buffer.alloc(0), 1890880) : null]
+        : surplus
+          ? [row(dbc, pool), row(dbc, config)]
+          : []),
+      vault,
+      null,
+    ];
+    const keys = [p.wallet, String(sys), p.account, ...payoutKeys(p, rows[2])];
+    const run = () => payoutAction(p, keys, rows, 2039280, 890880);
+    const a = run();
+    assert.equal(
+      a.debits.reduce((n, d) => n + d.amount, 0),
+      p.grossLamports,
+    );
+    const after = rows.slice();
+    const empty = Buffer.from(b);
+    empty.writeBigUInt64LE(0n, 64);
+    after[after.length - 2] = row(token, empty);
+    if (surplus) {
+      const changed = Buffer.from(pool);
+      changed[310] = 1;
+      after[2] = row(dbc, changed);
+    }
+    if (combined) after[2] = row(sys, Buffer.alloc(0), 890880);
+    a.check(after);
+    assert.throws(() => a.check(rows));
+    p.grossLamports++;
+    assert.throws(run);
+    p.grossLamports--;
+    rows[rows.length - 1] = vault;
+    assert.throws(run, /TEMP_ACCOUNT_REQUIRED/);
+  }
+});
