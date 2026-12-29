@@ -80,8 +80,9 @@ export function capabilities() {
     name,
     mode: name.startsWith('tokens-current-')
       ? 'bulk'
-      : (Object.entries(sources).find(([, v]) => v === name)?.[0] ??
-        'manual-or-inventory'),
+      : (Object.entries(sources).find(([, v]) =>
+          [v].flat().includes(name),
+        )?.[0] ?? 'manual-or-inventory'),
   }));
 }
 function validate(p) {
@@ -315,9 +316,23 @@ export async function recoverOne({
         'COVERAGE_REQUIRED',
       );
       need(
-        report.modules
-          .find((m) => m.name === sources[p.kind])
-          ?.findings.some((r) => r.account === p.account) &&
+        report.modules.some(
+          (m) =>
+            [sources[p.kind]].flat().includes(m.name) &&
+            m.findings.some(
+              (r) =>
+                r.account === p.account &&
+                ([
+                  'openorders-close',
+                  'marginfi-close',
+                  'pump-volume-close',
+                ].includes(p.kind)
+                  ? r.closable === true
+                  : ['jito-claim-close', 'kamino-farm-close'].includes(p.kind)
+                    ? r.rentOnlyCandidate === true && r.pilotReview === true
+                    : true),
+            ),
+        ) &&
           (p.kind !== 'nonce' ||
             report.history.nonces.some((n) => n.account === p.account)),
         'NO_MATCH',
@@ -368,7 +383,11 @@ export async function recoverOne({
               (v && !v.executable && natural(v.lamports)),
           ),
       );
-      const epoch = ['stake-withdraw', 'vote-withdraw'].includes(p.kind)
+      const epoch = [
+        'stake-withdraw',
+        'vote-withdraw',
+        'jito-claim-close',
+      ].includes(p.kind)
         ? (await rpc('getEpochInfo', [{ commitment: 'confirmed' }])).epoch
         : 0;
       need(natural(epoch));
@@ -379,11 +398,33 @@ export async function recoverOne({
               { commitment: 'confirmed' },
             ])
           : 0;
+      const readFarm = async (source) => {
+        if (p.kind !== 'kamino-farm-close') return;
+        const data = Buffer.from(source.data[0], 'base64');
+        need(data.length === 920 && hash(data) === p.dataHash);
+        const farm = bs58.encode(data.subarray(16, 48));
+        need(!keys.includes(farm));
+        const row = await rpc('getAccountInfo', [
+          farm,
+          {
+            encoding: 'base64',
+            commitment: 'confirmed',
+            minContextSlot: context.slot,
+          },
+        ]);
+        return { ...row.value, address: farm };
+      };
       const ix = ray
         ? rayAction(p, plan, before, rent)
         : pump
           ? pumpAction(p, before[2], rent)
-          : action(p, before[2], epoch, context.slot);
+          : action(
+              p,
+              before[2],
+              epoch,
+              context.slot,
+              await readFarm(before[2]),
+            );
       const fee = (
         await rpc('getFeeForMessage', [
           Transaction.from(Buffer.from(plan.transaction, 'base64'))
@@ -471,7 +512,7 @@ export async function recoverOne({
       ).value;
       if (ray) poolState(p, fresh);
       else if (pump) pumpAction(p, fresh, rent);
-      else action(p, fresh, epoch, context.slot);
+      else action(p, fresh, epoch, context.slot, await readFarm(fresh));
       check();
       s.reserved = String(BigInt(s.reserved) + BigInt(fee));
       s.consumed.push(grant);

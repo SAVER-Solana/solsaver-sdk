@@ -31,23 +31,24 @@ No key or network request is needed to print the map. The [42 modules](../module
 | nonce-direct-authority | nonce only if also listed in history. Invalidates pending nonce transactions |
 | wrapped-sol | wsol-unwrap for standard undelegated native SPL accounts without separate close authority. Converts the whole balance. Zero service share |
 | stake-staker-authority, program-data | Inventory only |
-| openbook-v1, serum-v3 | Owner review of open orders |
+| openbook-v1, serum-v3 | openorders-close only for empty accounts with no open orders, funds or rebates |
 | raydium-clmm, raydium-locked-clmm, raydium-locked-cpmm | Review position, lock and creator rights |
 | pump-creator-fees | pump-creator for native SOL only. Excludes PumpSwap and combined claims |
 | raydium-cpmm-creator | raydium-creator for two classic SPL mints with fresh wallet destinations |
-| pump-volume-accounts | Review volume accounts |
+| pump-volume-accounts | pump-volume-close for empty Pump.fun accounts only. No pending rewards or cashback |
 | magiceden-bid-escrow, tensor-offers | Review active bids and escrow |
 | candy-machines, candy-machines-v2 | Review mint activity and authority |
 | raydium-launchlab, meteora-dbc-creator | Review creator balances and token destinations |
 | raydium-farm-3, raydium-farm-5, raydium-farm-6 | Farm inventory |
 | orca-standard-positions, orca-bundled-positions, meteora-dlmm-position-v2, meteora-damm-v2-positions | Review liquidity, rewards and positions |
 | jupiter-dca, jupiter-limit-v1 | Review DCA or orders. Conditional empty DCA closure only |
-| kamino-obligations, kamino-farms | Review debt, stake and rewards. Conditional empty farm closure only |
-| jito-claim-status | Review expired status rent only |
+| kamino-obligations, kamino-farms | Review debt, stake and rewards. kamino-farm-close for empty, non-delegated farms when enabled |
+| jito-claim-status | jito-claim-close for expired, already claimed records paid for by this wallet, when enabled |
 | liquid-staking-holdings | Inventory including recognized liquid staking tokens |
-| marginfi-accounts | Review balances and obligations |
+| marginfi-accounts | marginfi-close only without active balances, flags or liquidation record |
 | known-mint-authorities-and-fees, token-2022-holder-fees | Review authorities, fees and token accounts |
 | nft-index-das | Review assets. No automatic burn |
+| save-solend | Deposit estimates and debt review only. No withdrawal |
 
 For manual paths call `await ownerReview(wallet, {integrationKey})` from index.mjs. Inspect modules, then call the returned open() only on owner request. Deliver its short-lived URL privately. A review route does not guarantee a claim.
 

@@ -13,6 +13,11 @@ import {
 export const sources = Object.freeze({
   'pump-creator': 'pump-creator-fees',
   'raydium-creator': 'raydium-cpmm-creator',
+  'openorders-close': Object.freeze(['openbook-v1', 'serum-v3']),
+  'marginfi-close': 'marginfi-accounts',
+  'pump-volume-close': 'pump-volume-accounts',
+  'jito-claim-close': 'jito-claim-status',
+  'kamino-farm-close': 'kamino-farms',
   'lut-close': 'lookup-table-authority',
   'buffer-close': 'program-buffers',
   'stake-withdraw': 'stake-withdraw-authority',
@@ -85,7 +90,7 @@ export function readVote(d) {
     throw Error('UNSUPPORTED_VOTE_ACCOUNT');
   }
 }
-export function action(p, info, epoch, slot) {
+export function action(p, info, epoch, slot, farm) {
   const user = address(p.wallet),
     key = address(p.account),
     d = Buffer.from(info.data[0], 'base64'),
@@ -101,6 +106,149 @@ export function action(p, info, epoch, slot) {
     'SOURCE_CHANGED',
   );
   const isUser = (i) => d.subarray(i, i + 32).equals(user.toBuffer());
+  // Only single-purpose rent closures. Rebuild every meta and discriminator locally.
+  const meta = (pubkey, isWritable = false, isSigner = false) => ({
+    pubkey,
+    isWritable,
+    isSigner,
+  });
+  const instruction = (data, keys) =>
+    new TransactionInstruction({
+      programId: owner,
+      data: Buffer.from(data),
+      keys,
+    });
+  const tag = (name) =>
+    createHash('sha256').update(name).digest().subarray(0, 8);
+  const pda = (seed, ...extra) =>
+    PublicKey.findProgramAddressSync([Buffer.from(seed), ...extra], owner)[0];
+  const zero = (a, b) => d.subarray(a, b).every((x) => x === 0);
+  const u64 = (i) => d.readBigUInt64LE(i);
+  if (p.kind === 'openorders-close') {
+    need(
+      [
+        '9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin',
+        'srmqPvymJeFKQ4zGQed1GFppgkRHL9kaELCbyksJtPX',
+      ].includes(info.owner) &&
+        d.length === 3228 &&
+        d.subarray(0, 5).equals(Buffer.from('serum')) &&
+        u64(5) === 5n &&
+        isUser(45) &&
+        zero(77, 109) &&
+        d.subarray(109, 125).every((x) => x === 255) &&
+        u64(3213) === 0n &&
+        d.subarray(3221).equals(Buffer.from('padding')),
+    );
+    const market = new PublicKey(d.subarray(13, 45));
+    need(
+      !zero(13, 45) &&
+        ![p.wallet, p.serviceWallet, p.account, info.owner].includes(
+          String(market),
+        ),
+    );
+    return instruction(
+      [0, 14, 0, 0, 0],
+      [
+        meta(key, true),
+        meta(user, false, true),
+        meta(user, true),
+        meta(market),
+      ],
+    );
+  }
+  if (p.kind === 'marginfi-close') {
+    need(
+      info.owner === 'MFv2hWf31Z9kbCa1snEPYctwafyhdvnV7FZnsebVacA' &&
+        d.length === 2312 &&
+        d
+          .subarray(0, 8)
+          .equals(Buffer.from([67, 178, 130, 109, 126, 114, 28, 42])) &&
+        isUser(40) &&
+        u64(1800) === 0n &&
+        zero(2224, 2256),
+    );
+    for (let i = 0; i < 16; i++) need(d[72 + 104 * i] === 0);
+    return instruction(
+      [186, 221, 93, 34, 50, 97, 194, 241],
+      [
+        meta(key, true),
+        meta(user, false, true),
+        meta(user, true, true),
+        meta(pda('rebalance_fee_pool', key.toBuffer())),
+      ],
+    );
+  }
+  if (p.kind === 'pump-volume-close') {
+    need(
+      info.owner === '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P' &&
+        [106, 137].includes(d.length) &&
+        d
+          .subarray(0, 8)
+          .equals(Buffer.from([86, 255, 112, 14, 102, 53, 154, 250])) &&
+        isUser(8) &&
+        pda('user_volume_accumulator', user.toBuffer()).equals(key) &&
+        zero(40, 49) &&
+        u64(74) === u64(82) &&
+        u64(90) === u64(98) &&
+        zero(106, d.length),
+    );
+    return instruction(tag('global:close_user_volume_accumulator'), [
+      meta(user, true, true),
+      meta(key, true),
+      meta(pda('__event_authority')),
+      meta(owner),
+    ]);
+  }
+  if (p.kind === 'jito-claim-close') {
+    need(
+      info.owner === '4R3gSG8BpU4t19KYj8CfnbtRpnT8gtk4dvTHxVRwc2r7' &&
+        d.length === 104 &&
+        d.subarray(0, 8).equals(tag('account:ClaimStatus')) &&
+        d[8] === 1 &&
+        isUser(41) &&
+        natural(epoch) &&
+        BigInt(epoch) > u64(89),
+    );
+    return instruction(tag('global:close_claim_status'), [
+      meta(pda('CONFIG_ACCOUNT')),
+      meta(key, true),
+      meta(user, true),
+    ]);
+  }
+  if (p.kind === 'kamino-farm-close') {
+    need(
+      info.owner === 'FarmsPZpWu9i7Kky8tPN37rs2TpmMrAZrC7S7vJa91Hr' &&
+        d.length === 920 &&
+        d.subarray(0, 8).equals(tag('account:UserState')) &&
+        isUser(48) &&
+        d[80] === 0 &&
+        zero(88, 328) &&
+        zero(408, 440) &&
+        zero(448, 464),
+    );
+    const farmKey = new PublicKey(d.subarray(16, 48));
+    need(
+      String(farmKey) === farm?.address &&
+        farm.owner === info.owner &&
+        farm.executable === false &&
+        farm.data[1] === 'base64',
+    );
+    const f = Buffer.from(farm.data[0], 'base64');
+    need(
+      f.length === 8336 &&
+        f.toString('base64') === farm.data[0] &&
+        f.subarray(0, 8).equals(tag('account:FarmState')) &&
+        f.readBigUInt64LE(7232) <= 10n &&
+        f[7362] === 0,
+    );
+    return instruction(tag('global:close_empty_user_state'), [
+      meta(user, false, true),
+      meta(key, true),
+      meta(farmKey),
+      meta(user, true),
+      meta(SystemProgram.programId),
+    ]);
+  }
   if (p.kind === 'lut-close') {
     need(
       owner.equals(AddressLookupTableProgram.programId) &&

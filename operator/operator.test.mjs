@@ -324,7 +324,7 @@ test('CLI defaults fail closed and maps the complete registry', async () => {
     expectedModules,
   );
   assert.equal(rows.filter((r) => r.mode === 'bulk').length, 2);
-  assert.equal(rows.filter((r) => r.mode === 'manual-or-inventory').length, 32);
+  assert.equal(rows.filter((r) => r.mode === 'manual-or-inventory').length, 26);
   await assert.rejects(main(['execute', 'relative.json']), /USAGE/);
   await assert.rejects(main(['preview', '/tmp/x.json', '--execute']), /USAGE/);
   await assert.rejects(runRetired({}, { intervalMs: 0 }), /INVALID_INTERVAL/);
@@ -359,7 +359,12 @@ test('priority fee is included in the exact service split and local cap', () => 
   assert.throws(() => verify(allowed, plan, ix, 5000));
 });
 
-function voteData({ tag = 2, withdrawer = user.publicKey, credits = [1000n, 1001n], slot = 400000000n } = {}) {
+function voteData({
+  tag = 2,
+  withdrawer = user.publicKey,
+  credits = [1000n, 1001n],
+  slot = 400000000n,
+} = {}) {
   const u64 = (n) => {
     const b = Buffer.alloc(8);
     b.writeBigUInt64LE(n);
@@ -380,7 +385,11 @@ function voteData({ tag = 2, withdrawer = user.publicKey, credits = [1000n, 1001
     Buffer.alloc(40, 9),
     ...(tag === 3 ? [] : [Buffer.alloc(1545)]),
     u64(BigInt(credits.length)),
-    ...credits.flatMap((e) => (e === 0xffffffffffffffffn ? [u64(e), u64(e), u64(e)] : [u64(e), u64(5n), u64(4n)])),
+    ...credits.flatMap((e) =>
+      e === 0xffffffffffffffffn
+        ? [u64(e), u64(e), u64(e)]
+        : [u64(e), u64(5n), u64(4n)],
+    ),
     u64(slot),
     u64(1700000000n),
   ]);
@@ -391,7 +400,11 @@ test('vote-withdraw closes only a retired validator of this wallet, for the whol
     run = (data, extra = {}, at = slot) =>
       action(
         { ...p, kind: 'vote-withdraw', dataHash: hash(data), ...extra },
-        { ...src, owner: String(VoteProgram.programId), data: [data.toString('base64'), 'base64'] },
+        {
+          ...src,
+          owner: String(VoteProgram.programId),
+          data: [data.toString('base64'), 'base64'],
+        },
         epoch,
         at,
       );
@@ -404,15 +417,143 @@ test('vote-withdraw closes only a retired validator of this wallet, for the whol
   }
   run(voteData({ tag: 3, credits: [1000n, 0xffffffffffffffffn, 1001n] }));
   // Still voting without credits, recent credits, never voted: all refused.
-  assert.throws(() => run(voteData({ slot: BigInt(slot) - 10n })), /VALIDATOR_NOT_RETIRED/);
-  assert.throws(() => run(voteData({ credits: [1110n] })), /VALIDATOR_NOT_RETIRED/);
+  assert.throws(
+    () => run(voteData({ slot: BigInt(slot) - 10n })),
+    /VALIDATOR_NOT_RETIRED/,
+  );
+  assert.throws(
+    () => run(voteData({ credits: [1110n] })),
+    /VALIDATOR_NOT_RETIRED/,
+  );
   // Two weeks of silence is not a month: epochs are about one day.
-  assert.throws(() => run(voteData({ slot: BigInt(slot) - 16n * 432000n })), /VALIDATOR_NOT_RETIRED/);
-  assert.throws(() => run(voteData({ credits: [1106n] })), /VALIDATOR_NOT_RETIRED/);
+  assert.throws(
+    () => run(voteData({ slot: BigInt(slot) - 16n * 432000n })),
+    /VALIDATOR_NOT_RETIRED/,
+  );
+  assert.throws(
+    () => run(voteData({ credits: [1106n] })),
+    /VALIDATOR_NOT_RETIRED/,
+  );
   assert.throws(() => run(voteData({ credits: [] })), /VALIDATOR_NOT_RETIRED/);
-  assert.throws(() => run(voteData({ withdrawer: recipient })), /VERIFICATION_FAILED/);
+  assert.throws(
+    () => run(voteData({ withdrawer: recipient })),
+    /VERIFICATION_FAILED/,
+  );
   const odd = voteData();
   odd[0] = 9;
   assert.throws(() => run(odd), /UNSUPPORTED_VOTE_ACCOUNT/);
-  assert.throws(() => run(voteData().subarray(0, 300)), /UNSUPPORTED_VOTE_ACCOUNT/);
+  assert.throws(
+    () => run(voteData().subarray(0, 300)),
+    /UNSUPPORTED_VOTE_ACCOUNT/,
+  );
+});
+
+test('rent closures bind owner, balances, expiry and non-delegation independently of scan flags', async () => {
+  const { PublicKey } = await import('@solana/web3.js');
+  const tag = (name) =>
+    Buffer.from(hash('account:' + name).slice(0, 16), 'hex');
+  for (const [kind, owner, size, offset, blocked] of [
+    [
+      'openorders-close',
+      'srmqPvymJeFKQ4zGQed1GFppgkRHL9kaELCbyksJtPX',
+      3228,
+      45,
+      [5, 77, 85, 93, 101, 109, 3213, 3221],
+    ],
+    [
+      'openorders-close',
+      '9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin',
+      3228,
+      45,
+      [77, 120, 3213],
+    ],
+    [
+      'marginfi-close',
+      'MFv2hWf31Z9kbCa1snEPYctwafyhdvnV7FZnsebVacA',
+      2312,
+      40,
+      [72, 1632, 1800, 2224],
+    ],
+    [
+      'pump-volume-close',
+      '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P',
+      137,
+      8,
+      [40, 41, 74, 90, 106],
+    ],
+    [
+      'jito-claim-close',
+      '4R3gSG8BpU4t19KYj8CfnbtRpnT8gtk4dvTHxVRwc2r7',
+      104,
+      41,
+      [8, 89],
+    ],
+    [
+      'kamino-farm-close',
+      'FarmsPZpWu9i7Kky8tPN37rs2TpmMrAZrC7S7vJa91Hr',
+      920,
+      48,
+      [16, 80, 88, 248, 408, 424, 448],
+    ],
+  ]) {
+    const b = Buffer.alloc(size),
+      other = Keypair.generate().publicKey;
+    let target = key,
+      farm;
+    user.publicKey.toBuffer().copy(b, offset);
+    if (size === 3228) {
+      b.write('serum');
+      b[5] = 5;
+      other.toBuffer().copy(b, 13);
+      b.fill(255, 109, 125);
+      b.write('padding', 3221);
+    }
+    if (size === 2312) tag('MarginfiAccount').copy(b);
+    if (size === 137) {
+      tag('UserVolumeAccumulator').copy(b);
+      target = PublicKey.findProgramAddressSync(
+        [Buffer.from('user_volume_accumulator'), user.publicKey.toBuffer()],
+        new PublicKey(owner),
+      )[0];
+    }
+    if (size === 104) {
+      tag('ClaimStatus').copy(b);
+      b[8] = 1;
+    }
+    if (size === 920) {
+      tag('UserState').copy(b);
+      other.toBuffer().copy(b, 16);
+      const f = Buffer.alloc(8336);
+      tag('FarmState').copy(f);
+      farm = {
+        ...src,
+        address: String(other),
+        owner,
+        data: [f.toString('base64'), 'base64'],
+      };
+    }
+    const read = (bytes, program = owner) =>
+      action(
+        { ...p, account: String(target), kind, dataHash: hash(bytes) },
+        { ...src, owner: program, data: [bytes.toString('base64'), 'base64'] },
+        1,
+        999,
+        farm,
+      );
+    const built = read(b);
+    assert.equal(String(built.programId), owner);
+    assert.ok(built.keys.some((x) => x.isWritable && x.pubkey.equals(target)));
+    assert.throws(() => read(b, serviceWallet));
+    for (const i of [0, offset, ...blocked]) {
+      const changed = Buffer.from(b);
+      changed[i] ^= 1;
+      assert.throws(() => read(changed), kind + ' offset ' + i);
+    }
+    if (farm) {
+      const f = Buffer.from(farm.data[0], 'base64');
+      f[7362] = 1;
+      farm.data[0] = f.toString('base64');
+      assert.throws(() => read(b));
+    }
+  }
 });
