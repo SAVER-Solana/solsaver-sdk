@@ -248,9 +248,16 @@ export interface FullBatchOptions extends ScanOptions {
     progress: Parameters<NonNullable<FullOptions['onProgress']>>[0],
   ) => void;
 }
+/**
+ * What a failed scan reports: a SolsaverError, or the DOMException of an abort or timeout, which
+ * carries no retry hint or HTTP status.
+ */
+export type ScanError =
+  | SolsaverError
+  | (DOMException & { readonly retryAfterMs?: undefined; readonly status?: undefined });
 export type BatchItem<T extends Scan = Scan> =
   | { wallet: string; ok: true; result: T }
-  | { wallet: string; ok: false; error: SolsaverError | DOMException };
+  | { wallet: string; ok: false; error: ScanError };
 export declare function scanMany(
   wallets: readonly string[],
   options: FullBatchOptions,
@@ -298,7 +305,7 @@ export type ChangeItem<T extends Scan = Scan> =
       wallet: string;
       ok: false;
       alert: false;
-      error: SolsaverError | DOMException;
+      error: ScanError;
     }
   | {
       kind: 'partial' | 'stale';
@@ -498,7 +505,8 @@ export declare function removeWebhook(
 /** Verifies the x-solsaver-signature header over the raw body and returns the event. */
 export declare function verifyWebhook(
   rawBody: string | Uint8Array,
-  signatureHeader: string | undefined,
+  /** Pass req.headers['x-solsaver-signature'] as it is; anything but one string is refused. */
+  signatureHeader: string | readonly string[] | undefined,
   secret: string,
   options?: { toleranceSeconds?: number; now?: number },
 ): WebhookEvent;

@@ -30,8 +30,8 @@ try {
         JSON.stringify({
           index,
           kind: item.kind,
-          code: item.error?.code,
-          retryAfterMs: item.error?.retryAfterMs,
+          code: item.kind === 'error' ? item.error.code : undefined,
+          retryAfterMs: item.kind === 'error' ? item.error.retryAfterMs : undefined,
         }),
       );
       process.exitCode = 1;

@@ -22,7 +22,7 @@ console.log(
   JSON.stringify({ mode: run.mode, reason: run.reason, summary: run.result.recoverySummary }),
 );
 if (!run.result.complete) process.exitCode = 2;
-if (run.checkpoint) {
+if (run.mode === 'full' && run.checkpoint) {
   const temp = file + '.' + randomUUID();
   try {
     await writeFile(temp, JSON.stringify(run.checkpoint), { flag: 'wx', mode: 0o600 });
