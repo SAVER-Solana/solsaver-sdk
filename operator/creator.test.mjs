@@ -242,3 +242,74 @@ test('native creator claims preserve vault rent and close only a fresh temporary
     assert.throws(run, /TEMP_ACCOUNT_REQUIRED/);
   }
 });
+
+test('DBC trading fees pin both mints, pool, vaults and entitlement, leaving principal intact', () => {
+  const { pol, plan, states } = sample(),
+    dbc = new PublicKey('dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN');
+  const pda = (name, ...keys) =>
+    PublicKey.findProgramAddressSync(
+      [Buffer.from(name), ...keys.map((k) => k.toBuffer())],
+      dbc,
+    )[0];
+  const mints = pol.assets.map((a) => new PublicKey(a.mint)),
+    config = new PublicKey(pol.account),
+    user = new PublicKey(pol.wallet);
+  const pool = pda(
+    'pool',
+    config,
+    ...[...mints].sort((a, b) => Buffer.compare(b.toBuffer(), a.toBuffer())),
+  );
+  const b = Buffer.alloc(424);
+  Buffer.from(hash('account:VirtualPool'), 'hex').copy(b, 0, 0, 8);
+  config.toBuffer().copy(b, 72);
+  user.toBuffer().copy(b, 104);
+  mints[0].toBuffer().copy(b, 136);
+  const authority = pda('pool_authority');
+  for (const [i, mint] of mints.entries()) {
+    pda('token_vault', mint, pool)
+      .toBuffer()
+      .copy(b, 168 + i * 32);
+    b.writeBigUInt64LE(BigInt(plan.assets[i].claimedRaw), 352 + 8 * i);
+    const v = states[4 + 4 * i],
+      d = Buffer.from(v.data[0], 'base64');
+    authority.toBuffer().copy(d, 32);
+    v.data[0] = d.toString('base64');
+  }
+  pol.kind = 'dbc-creator';
+  pol.dataHash = hash(b);
+  pol.account = String(pool);
+  states[2].owner = String(dbc);
+  states[2].data[0] = b.toString('base64');
+  const run = () => rayAction(pol, plan, states, 2039280);
+  const a = run();
+  assert.equal(String(a.instructions[2].programId), String(dbc));
+  assert.equal(
+    a.instructions[2].data.subarray(8).toString('hex'),
+    b.subarray(352, 368).toString('hex'),
+  );
+  const after = structuredClone(states);
+  after[2].data[0] = Buffer.from(b).fill(0, 352, 368).toString('base64');
+  for (const [i, o] of a.outputs.entries()) {
+    const j = 4 + i * 4;
+    const make = (owner, n) => {
+      const r = structuredClone(states[j]);
+      const d = Buffer.from(r.data[0], 'base64');
+      new PublicKey(owner).toBuffer().copy(d, 32);
+      d.writeBigUInt64LE(BigInt(n), 64);
+      r.data[0] = d.toString('base64');
+      return r;
+    };
+    after[j] = make(authority, 100000n - BigInt(plan.assets[i].claimedRaw));
+    after[j + 1] = make(pol.wallet, o.netRaw);
+    after[j + 2] = make(pol.serviceWallet, o.serviceRaw);
+  }
+  a.check(after);
+  after[4].lamports--;
+  assert.throws(() => a.check(after), /BAD_DBC_DEBIT/);
+  plan.assets[0].claimedRaw = '999';
+  assert.throws(run, /TOKEN_LIMIT/);
+  b[104] ^= 1;
+  pol.dataHash = hash(b);
+  states[2].data[0] = b.toString('base64');
+  assert.throws(run, /BAD_DBC_POOL/);
+});

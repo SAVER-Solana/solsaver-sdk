@@ -79,7 +79,42 @@ function transfer(user, source, mint, target, n, decimals) {
   d[9] = decimals;
   return ix(spl, [source, mint, target, user], [0, 2], [3], d);
 }
+function tradingState(p, v) {
+  const b = bytes(v, dbc, 424),
+    wallet = address(p.wallet),
+    pool = address(p.account);
+  const mints = p.assets.map((a) => address(a.mint));
+  const sorted = [...mints].sort((a, b) =>
+    Buffer.compare(b.toBuffer(), a.toBuffer()),
+  );
+  need(
+    hash(b) === p.dataHash &&
+      b.subarray(0, 8).equals(tag('account:VirtualPool')) &&
+      pk(b, 104).equals(wallet) &&
+      pk(b, 136).equals(mints[0]) &&
+      mints.length === 2 &&
+      pda(dbc, 'pool', pk(b, 72), ...sorted).equals(pool),
+    'BAD_DBC_POOL',
+  );
+  const pair = mints.map((mint, i) => {
+    const vault = pda(dbc, 'token_vault', mint, pool);
+    need(pk(b, 168 + i * 32).equals(vault), 'BAD_DBC_VAULT');
+    return {
+      mint,
+      vault,
+      account: associated(wallet, mint),
+      service: associated(address(p.serviceWallet), mint),
+      limit: p.assets[i],
+    };
+  });
+  const keys = pair
+    .flatMap((a) => [a.mint, a.vault, a.account, a.service])
+    .map(String);
+  need(new Set([...keys, p.wallet, p.serviceWallet, p.account]).size === 11);
+  return { b, pair, keys };
+}
 export function poolState(p, v) {
+  if (p.kind === 'dbc-creator') return tradingState(p, v);
   const b = bytes(v, cp, 637),
     user = address(p.wallet),
     recipient = address(p.serviceWallet);
@@ -116,6 +151,8 @@ export function poolState(p, v) {
   return { b, pair, keys };
 }
 export function rayAction(p, plan, states, rent) {
+  const trading = p.kind === 'dbc-creator',
+    authority = trading ? pda(dbc, 'pool_authority') : auth;
   const { b, pair, keys } = poolState(p, states[2]),
     user = address(p.wallet),
     recipient = address(p.serviceWallet),
@@ -149,15 +186,15 @@ export function rayAction(p, plan, states, rent) {
       md[44] === limit.decimals && md[45] === 1 && states[j + 2] === null,
       'RECEIVER_EXISTS',
     );
-    const old = amount(states[j + 1], mint, auth),
+    const old = amount(states[j + 1], mint, authority),
       prior = states[j + 3] ? amount(states[j + 3], mint, recipient) : 0n;
-    const entitlement = b.readBigUInt64LE(397 + i * 8),
+    const entitlement = b.readBigUInt64LE((trading ? 352 : 397) + i * 8),
       asset = plan.assets[i];
     const claimed = raw(asset.claimedRaw),
       cut = (claimed * BigInt(p.feeBps)) / 10000n,
       net = claimed - cut;
     need(
-      claimed <= entitlement &&
+      (trading ? claimed === entitlement : claimed <= entitlement) &&
         old >= claimed &&
         net >= raw(limit.minNetRaw) &&
         cut <= raw(limit.maxServiceRaw),
@@ -175,7 +212,7 @@ export function rayAction(p, plan, states, rent) {
         asset.serviceTransferFeeRaw === '0',
       'ASSET_MISMATCH',
     );
-    instructions.push(create(user, account, mint, false));
+    instructions.push(create(user, account, mint, trading));
     if (cut) {
       if (!states[j + 3]) deposits += rent;
       extra.push(
@@ -204,26 +241,48 @@ export function rayAction(p, plan, states, rent) {
     'DEPOSIT_LIMIT',
   );
   instructions.push(
-    ix(
-      cp,
-      [
-        user,
-        auth,
-        address(p.account),
-        config,
-        ...pair.map((a) => a.vault),
-        ...pair.map((a) => a.mint),
-        ...pair.map((a) => a.account),
-        spl,
-        spl,
-        ata,
-        sys,
-        pda(cp, 'creator_fee_share', user, config),
-      ],
-      [2, 4, 5, 8, 9],
-      [0],
-      collect,
-    ),
+    trading
+      ? ix(
+          dbc,
+          [
+            authority,
+            address(p.account),
+            ...pair.map((a) => a.account),
+            ...pair.map((a) => a.vault),
+            ...pair.map((a) => a.mint),
+            user,
+            spl,
+            spl,
+            pda(dbc, '__event_authority'),
+            dbc,
+          ],
+          [1, 2, 3, 4, 5],
+          [8],
+          Buffer.concat([
+            tag('global:claim_creator_trading_fee'),
+            b.subarray(352, 368),
+          ]),
+        )
+      : ix(
+          cp,
+          [
+            user,
+            auth,
+            address(p.account),
+            config,
+            ...pair.map((a) => a.vault),
+            ...pair.map((a) => a.mint),
+            ...pair.map((a) => a.account),
+            spl,
+            spl,
+            ata,
+            sys,
+            pda(cp, 'creator_fee_share', user, config),
+          ],
+          [2, 4, 5, 8, 9],
+          [0],
+          collect,
+        ),
     ...extra,
     ...guards,
   );
@@ -233,21 +292,34 @@ export function rayAction(p, plan, states, rent) {
     deposits,
     keys,
     check(after) {
-      const updated = bytes(after[2], cp, 637),
+      const updated = bytes(after[2], trading ? dbc : cp, trading ? 424 : 637),
         expected = Buffer.from(b);
       need(after[2].lamports === states[2].lamports);
-      updated.copy(expected, 381, 381, 389);
+      if (trading) expected.fill(0, 352, 368);
+      else updated.copy(expected, 381, 381, 389);
       for (const [i, a] of pair.entries()) {
         const j = 3 + 4 * i,
           inc = a.entitlement - a.claimed;
-        expected.writeBigUInt64LE(0n, 397 + 8 * i);
-        expected.writeBigUInt64LE(
-          b.readBigUInt64LE(341 + 8 * i) + inc,
-          341 + 8 * i,
-        );
+        if (trading) {
+          const data = bytes(states[j + 1], spl, 165);
+          data.writeBigUInt64LE(a.old - a.claimed, 64);
+          need(
+            data.equals(bytes(after[j + 1], spl, 165)) &&
+              after[j + 1].lamports ===
+                states[j + 1].lamports -
+                  (a.mint.equals(native) ? Number(a.claimed) : 0),
+            'BAD_DBC_DEBIT',
+          );
+        } else {
+          expected.writeBigUInt64LE(0n, 397 + 8 * i);
+          expected.writeBigUInt64LE(
+            b.readBigUInt64LE(341 + 8 * i) + inc,
+            341 + 8 * i,
+          );
+        }
         need(
           bytes(after[j], spl, 82).equals(bytes(states[j], spl, 82)) &&
-            amount(after[j + 1], a.mint, auth) === a.old - a.claimed &&
+            amount(after[j + 1], a.mint, authority) === a.old - a.claimed &&
             amount(after[j + 2], a.mint, user) === a.net &&
             (!a.cut ||
               amount(after[j + 3], a.mint, recipient) === a.prior + a.cut),
@@ -292,7 +364,12 @@ export function checkTokenReceipt(item, keys, meta) {
     need(
       delta(a.account, item.wallet, true) === net &&
         (!cut || delta(a.service, item.recipient) === cut) &&
-        delta(a.vault, String(auth)) === -(net + cut),
+        delta(
+          a.vault,
+          String(
+            item.kind === 'dbc-creator' ? pda(dbc, 'pool_authority') : auth,
+          ),
+        ) === -(net + cut),
       'TOKEN_SETTLEMENT_MISMATCH',
     );
   }

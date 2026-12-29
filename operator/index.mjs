@@ -114,6 +114,7 @@ function validate(p) {
       ([
         'pump-creator',
         'raydium-creator',
+        'dbc-creator',
         'launch-sol',
         'dbc-surplus',
       ].includes(p.kind)
@@ -138,14 +139,14 @@ function validate(p) {
   );
   need(
     [
-      ...(p.kind === 'raydium-creator'
+      ...(['raydium-creator', 'dbc-creator'].includes(p.kind)
         ? []
         : [p.minNetLamports, p.grossLamports]),
       p.maxNetworkLamportsPerRun,
       p.maxNetworkLamportsPerDay,
       p.expiresAt,
     ].every((n) => natural(n) && n > 0) &&
-      (p.kind === 'raydium-creator'
+      (['raydium-creator', 'dbc-creator'].includes(p.kind)
         ? natural(p.maxDepositLamports) &&
           p.maxDepositLamports <= 10000000 &&
           Array.isArray(p.assets) &&
@@ -323,7 +324,7 @@ export async function recoverOne({
     const swap = p.kind === 'pump-creator' && p.includePumpSwap === true;
     const payout = swap || p.kind === 'launch-sol' || p.kind === 'dbc-surplus';
     const dca = p.kind === 'jupiter-dca-close';
-    const ray = p.kind === 'raydium-creator',
+    const ray = ['raydium-creator', 'dbc-creator'].includes(p.kind),
       pump = p.kind === 'pump-creator';
     const grant = hash(
       Buffer.from(
@@ -382,6 +383,7 @@ export async function recoverOne({
             m.findings.some(
               (r) =>
                 r.account === p.account &&
+                (p.kind !== 'dbc-creator' || r.claimable === true) &&
                 (p.kind !== 'launch-sol' ||
                   (r.claimable === true &&
                     r.mint ===

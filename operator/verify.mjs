@@ -12,6 +12,7 @@ import {
 
 export const sources = Object.freeze({
   'launch-sol': 'raydium-launchlab',
+  'dbc-creator': 'meteora-dbc-creator',
   'dbc-surplus': 'meteora-dbc-creator',
   'pump-creator': 'pump-creator-fees',
   'raydium-creator': 'raydium-cpmm-creator',
@@ -357,7 +358,7 @@ export function action(p, info, epoch, slot, farm) {
   return close(Buffer.from([9]), [key, user, user]);
 }
 export function verify(p, plan, ix, fee) {
-  const ray = p.kind === 'raydium-creator';
+  const ray = ['raydium-creator', 'dbc-creator'].includes(p.kind);
   const gross = p.grossLamports;
   need(
     natural(fee) &&
