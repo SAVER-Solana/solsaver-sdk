@@ -6,9 +6,11 @@ Scan Solana wallets for recoverable account rent, inspect history and 42 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
+SDK 0.22.0 adds single-use creator payouts for LaunchLab SOL, PumpSwap and Meteora DBC. DBC trading fees can return to existing token accounts with a separate opt-in. Verify the new net amount before every grant.
+
 SDK 0.21.0 adds seven single-use operator paths for retired accounts across OpenBook, Serum, Pump Volume, Marginfi, Jupiter DCA, Kamino Farms and Jito. Each requires explicit authorization, fresh verification and a matching plan. Save deposits are review only. See the [operator limits](operator/README.md).
 
-[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.21.0 supports 15 modules with single-use grants in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 25 modules require review or provide inventory.
+[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.22.0 supports 17 modules with single-use grants in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 23 modules require review or provide inventory.
 
 ## First scan
 

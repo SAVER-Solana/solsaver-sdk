@@ -12,6 +12,15 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.13.0 bundles the expanded creator operator.
+  {
+    ...shared,
+    direct: '7e7036ed6825cc13a904850aa0d03adfc1625ed9e4022be84a09c2a903c8289b',
+    eligibility: '9fb21ea9468eb0357f2928cc4a0725786bf6009e47572073fe29b67bb20dd765',
+    scan: '543fc6855dc8ae44c34228619c65a2bbdafc886aa84ec67a2e2885a0fda6260a',
+    solsaver: 'd0be8db239f125ff1ad5027f4084c73eda24cbf6d4975af589dc873ab9d7f5fd',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.12.0 includes Save review and conditional operator closures.
   {
     ...shared,
