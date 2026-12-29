@@ -91,7 +91,7 @@ function build(toPubkey = recipient) {
   };
 }
 test('exact reconstruction, cooldown, redirected service and limits', () => {
-  assert.equal(capabilities().length, 41);
+  assert.equal(capabilities().length, 42);
   assert.equal(
     verify(p, build().plan, action(p, src, 1, 999), 5000).net,
     1596000,
@@ -324,7 +324,7 @@ test('CLI defaults fail closed and maps the complete registry', async () => {
     expectedModules,
   );
   assert.equal(rows.filter((r) => r.mode === 'bulk').length, 2);
-  assert.equal(rows.filter((r) => r.mode === 'manual-or-inventory').length, 31);
+  assert.equal(rows.filter((r) => r.mode === 'manual-or-inventory').length, 32);
   await assert.rejects(main(['execute', 'relative.json']), /USAGE/);
   await assert.rejects(main(['preview', '/tmp/x.json', '--execute']), /USAGE/);
   await assert.rejects(runRetired({}, { intervalMs: 0 }), /INVALID_INTERVAL/);

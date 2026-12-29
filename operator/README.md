@@ -19,7 +19,7 @@ npm test --prefix operator
 node operator/cli.mjs coverage
 ```
 
-No key or network request is needed to print the map. The [41 modules](../modules.js) have the following limits. Availability also depends on the wallet, state, feature gates and current scan.
+No key or network request is needed to print the map. The [42 modules](../modules.js) have the following limits. Availability also depends on the wallet, state, feature gates and current scan.
 
 | Module | Authorization and action |
 | --- | --- |

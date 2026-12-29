@@ -40,4 +40,5 @@ export const expectedModules = Object.freeze([
   'known-mint-authorities-and-fees',
   'token-2022-holder-fees',
   'nft-index-das',
+  'save-solend',
 ]);

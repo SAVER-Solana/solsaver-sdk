@@ -1,6 +1,6 @@
 # SOLSAVER SDK
 
-Scan Solana wallets for recoverable account rent, inspect history and 41 scan modules, and monitor changes from a trading bot, agent or dashboard. A public address is enough to start. Signing is separate and optional.
+Scan Solana wallets for recoverable account rent, inspect history and 42 scan modules, and monitor changes from a trading bot, agent or dashboard. A public address is enough to start. Signing is separate and optional.
 
 [**Auto Recovery Quickstart for trading bots**](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/tools/QUICKSTART.md) · Try a full preview offline, then integrate an idle wallet with your strategy.
 
@@ -48,9 +48,9 @@ Example output for one empty token account (illustrative, before fees):
 
 SOLSAVER runs as an MCP server, so Claude, Cursor and other MCP clients can check a wallet and give the owner a claim link. Read-only: it never asks for a key and cannot sign or send.
 
-**No install:** add `https://solsaver.site/mcp` as a custom connector (Streamable HTTP, no sign-in). It checks token accounts; the owner starts the full 41-source scan from the claim link.
+**No install:** add `https://solsaver.site/mcp` as a custom connector (Streamable HTTP, no sign-in). It checks token accounts; the owner starts the full 42-source scan from the claim link.
 
-**Local**, with the full 41-source scan inside the assistant:
+**Local**, with the full 42-source scan inside the assistant:
 
 ```json
 {
@@ -60,7 +60,7 @@ SOLSAVER runs as an MCP server, so Claude, Cursor and other MCP clients can chec
 }
 ```
 
-Tools: `scan_wallet` (41 sources, or token accounts only with `full: false`) and `create_claim_link` (a private link where the owner reviews the fees and claims in their own wallet). Set `SOLSAVER_INTEGRATION_KEY` in the server's `env` to attribute claims to your [partner account](https://solsaver.site/partners) and earn 25% of the service fee.
+Tools: `scan_wallet` (42 sources, or token accounts only with `full: false`) and `create_claim_link` (a private link where the owner reviews the fees and claims in their own wallet). Set `SOLSAVER_INTEGRATION_KEY` in the server's `env` to attribute claims to your [partner account](https://solsaver.site/partners) and earn 25% of the service fee.
 
 ## Pick a scan
 
@@ -515,3 +515,5 @@ on hold, eligible for an inventory check or worth owner review. None of these la
 permission to sign. Only a complete scan should prompt review. The quick count
 `closeOnlyReviewAccounts` covers empty accounts where the wallet can close but does not own
 the account. Those accounts never enter bulk amounts or automatic signing.
+
+Save (formerly Solend) deposits and loan records are for review only. Estimated deposits do not count toward recoverable SOL. Neither the operator nor bulk recovery can withdraw them.
