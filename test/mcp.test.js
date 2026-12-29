@@ -165,3 +165,20 @@ test('incomplete reports never promise immediately claimable balances', async ()
   assert.match(r.content[0].text, /INCOMPLETE/);
   assert.doesNotMatch(r.content[0].text, /Claimable now|Stake that can be withdrawn|create_claim_link/);
 });
+
+test('history alone offers a private review, never extra bulk SOL or an incomplete claim', async () => {
+  for (const complete of [true, false]) {
+    const handle = createHandler({
+      integrationKey: '',
+      scanFull: async () => ({
+        bulkInventory: { accounts: 0, close: 0, excess: 0, grossLamports: 0n },
+        routes: { complete, historyRows: 2, modules: [] },
+      }),
+    });
+    const r = (await call(handle, 'scan_wallet', {address: wallet})).result;
+    assert.equal(r.structuredContent.historyFindings, 2);
+    assert.equal(r.structuredContent.claimableAccounts, 0);
+    assert.equal(r.content[0].text.includes('history findings (2, may overlap)'), complete);
+    assert.equal(r.content[0].text.includes('create_claim_link'), complete);
+  }
+});

@@ -128,6 +128,7 @@ export function createHandler(deps = {}) {
       ? routes.modules.filter((m) => m.route === 'owner-review')
       : [];
     const nonces = routes?.nonceRows ?? 0;
+    const history = routes?.historyRows ?? 0;
     const complete =
       depth === 'full'
         ? !!routes?.complete
@@ -138,7 +139,7 @@ export function createHandler(deps = {}) {
         ? 'Token-account totals are provisional. Retry before claiming.'
         : inv.accounts
         ? `Claimable now: about ${sol(inv.grossLamports)} SOL before fees, in ${inv.accounts} token account${inv.accounts === 1 ? '' : 's'} (${inv.close} to close, ${inv.excess} with excess rent).`
-        : 'No empty token accounts or excess rent to claim.',
+        : 'No empty token accounts or excess rent qualify for bulk recovery.',
     ];
     const closeOnly = result.closeOnlyReviewAccounts ?? 0;
     if (complete && closeOnly)
@@ -155,11 +156,12 @@ export function createHandler(deps = {}) {
       lines.push(
         `Stake that can be withdrawn: about ${sol(result.stakeLamports)} SOL before fees, in ${stakes} stake account${stakes === 1 ? '' : 's'} (check the fee in the review).`,
       );
-    if (review.length || nonces)
+    if (complete && (review.length || nonces || history))
       lines.push(
         'Worth a review (may or may not pay out): ' +
           [
             ...review.map((m) => `${m.name} (${m.findings})`),
+            ...(history ? [`history findings (${history}, may overlap)`] : []),
             ...(nonces ? [`nonce accounts (${nonces})`] : []),
           ].join(', '),
       );
@@ -174,7 +176,7 @@ export function createHandler(deps = {}) {
       );
     if (
       complete &&
-      (inv.accounts || stakes || review.length || nonces || withheld || closeOnly)
+      (inv.accounts || stakes || review.length || nonces || history || withheld || closeOnly)
     )
       lines.push(
         'To claim: call create_claim_link and give the link to the wallet owner. ' +
@@ -196,6 +198,7 @@ export function createHandler(deps = {}) {
           findings: m.findings,
         })),
         nonceAccounts: nonces,
+        historyFindings: history,
       },
     };
   }
