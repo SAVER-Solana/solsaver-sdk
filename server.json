@@ -3,7 +3,7 @@
   "name": "io.github.SAVER-Solana/solsaver",
   "title": "SOLSAVER",
   "description": "Find forgotten SOL in Solana wallets across 42 sources and give the owner a claim link.",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "websiteUrl": "https://solsaver.site/developer#mcp",
   "repository": {
     "url": "https://github.com/SAVER-Solana/solsaver-sdk",
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "solsaver-sdk",
-      "version": "0.23.0",
+      "version": "0.23.1",
       "transport": {
         "type": "stdio"
       },

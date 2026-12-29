@@ -49,8 +49,9 @@ export interface Scan extends Summary {
   prepareBulk(policy: BulkPolicy): Promise<BulkJob>;
   /**
    * Private one-time link. expiresAt is Unix time in milliseconds. With claimAll, the page opens
-   * Claim all after the owner connects the scanned wallet, when the full check found something
-   * it can claim; the owner still reviews and approves every transaction in the wallet.
+   * Claim all (the routine claims it groups) after the owner connects the scanned wallet, when the
+   * full check is complete; other findings keep their own review in the report. The owner still
+   * reviews and approves every transaction in the wallet.
    */
   createReviewLink(
     options?: Options & { attribute?: boolean; claimAll?: boolean },

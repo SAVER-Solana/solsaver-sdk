@@ -6,13 +6,13 @@ Scan Solana wallets for recoverable account rent, inspect history and 42 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
-SDK 0.23.0 adds `createReviewLink({ claimAll: true })`: a private link that opens Claim all on solsaver.site once the owner connects the scanned wallet, so one link claims everything the web can claim from every source. The owner still reviews and approves each transaction in the wallet.
+SDK 0.23.0 adds `createReviewLink({ claimAll: true })`: a private link that opens Claim all on solsaver.site once the owner connects the scanned wallet. Other findings keep their own review in the same report. The owner still reviews and approves each transaction in the wallet.
 
 SDK 0.22.0 adds single-use creator payouts for LaunchLab SOL, PumpSwap and Meteora DBC. DBC trading fees can return to existing token accounts with a separate opt-in. Verify the new net amount before every grant.
 
 SDK 0.21.0 adds seven single-use operator paths for retired accounts across OpenBook, Serum, Pump Volume, Marginfi, Jupiter DCA, Kamino Farms and Jito. Each requires explicit authorization, fresh verification and a matching plan. Save deposits are review only. See the [operator limits](operator/README.md).
 
-[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.23.0 supports 17 modules with single-use grants in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 23 modules require review or provide inventory.
+[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.23.1 supports 17 modules with single-use grants in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 23 modules require review or provide inventory.
 
 ## First scan
 
@@ -481,7 +481,7 @@ const { url, expiresAt } = await result.createReviewLink()
 const claim = await result.createReviewLink({ claimAll: true })
 ```
 
-With `claimAll: true`, the page opens Claim all with everything the full check can claim on the web, from every source, as soon as the owner connects the scanned wallet. Nothing is signed or sent until the owner reviews and approves each transaction in the wallet. When the report has nothing for Claim all, the link opens the report as usual.
+With `claimAll: true`, the page opens Claim all as soon as the owner connects the scanned wallet, after a complete full check. Claim all groups the routine claims: empty and excess token accounts, withheld-fee harvests, stake, Pump.fun, OpenOrders, lookup tables, marginfi, empty LP positions, LaunchLab SOL and DBC surplus. Other findings, such as nonce accounts, burns and fees paid in tokens, keep their own review button in the same report. Nothing is signed or sent until the owner approves each transaction in the wallet. When the report has nothing for Claim all, the link opens the report as usual.
 
 Show the link only to that owner. Anyone holding it can open the report once. Keep it out of logs, bots in shared channels and link previews. The expiry is Unix time in milliseconds. Server restarts can invalidate the link earlier. Request a new scan if the report expires.
 
