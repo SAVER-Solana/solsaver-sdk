@@ -4,7 +4,7 @@ For bot-owned mainnet wallets. No live transaction has been qualified for this r
 
 ```sh
 npm pkg set overrides.jayson=5.1.0
-npm install --save-exact solsaver-sdk@0.23.2 @solana/web3.js@1.98.4 bs58@6.0.0
+npm install --save-exact solsaver-sdk@0.24.0 @solana/web3.js@1.98.4 bs58@6.0.0
 ```
 
  The public bulk threshold and signing scope are unchanged.
@@ -19,7 +19,7 @@ npm test --prefix operator
 node operator/cli.mjs coverage
 ```
 
-No key or network request is needed to print the map. The [42 modules](../modules.js) have the following limits. Availability also depends on the wallet, state, feature gates and current scan.
+No key or network request is needed to print the map. The [44 modules](../modules.js) have the following limits. Availability also depends on the wallet, state, feature gates and current scan.
 
 | Module | Authorization and action |
 | --- | --- |
@@ -49,6 +49,8 @@ No key or network request is needed to print the map. The [42 modules](../module
 | known-mint-authorities-and-fees, token-2022-holder-fees | Review authorities, fees and token accounts |
 | nft-index-das | Review assets. No automatic burn |
 | save-solend | Deposit estimates and debt review only. No withdrawal |
+| mango-v4-accounts | mango-close only for accounts with nothing in use in any token, Serum, perp, order or swap list, not being liquidated. Mango has stopped trading |
+| marinade-tickets | marinade-claim for delayed-unstake tickets at least two epochs old where the wallet is the beneficiary. Use the grossLamports from fingerprint: the ticket amount plus its rent. At most 3% |
 
 For manual paths call `await ownerReview(wallet, {integrationKey})` from index.mjs. Inspect modules, then call the returned open() only on owner request. Deliver its short-lived URL privately. A review route does not guarantee a claim.
 

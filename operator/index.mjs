@@ -27,6 +27,8 @@ import {
   dcaState,
   dcaAction,
   hash,
+  claimLamports,
+  MARINADE,
 } from './verify.mjs';
 const day = () => new Date().toISOString().slice(0, 10);
 const id = (s) => typeof s === 'string' && /^[a-f0-9]{48}$/.test(s);
@@ -90,11 +92,17 @@ export async function fingerprint(account, rpcUrl, signal) {
     const ix = dcaAction({ ...result, wallet: keys[0] }, keys, rows);
     return { ...result, closed: ix.closed };
   }
+  const data = Buffer.from(v.data[0], 'base64');
   return {
     account,
     owner: v.owner,
-    grossLamports: v.lamports,
-    dataHash: hash(Buffer.from(v.data[0], 'base64')),
+    // A Marinade ticket pays its unstaked SOL plus its own balance.
+    grossLamports: claimLamports(
+      v.owner === MARINADE ? 'marinade-claim' : '',
+      v.lamports,
+      data,
+    ),
+    dataHash: hash(data),
   };
 }
 export function capabilities() {
@@ -135,6 +143,7 @@ function validate(p) {
           'wsol-unwrap': 0,
           'stake-withdraw': 300,
           'vote-withdraw': 1000,
+          'marinade-claim': 300,
         }[p.kind] ?? 2000),
   );
   need(
@@ -390,19 +399,22 @@ export async function recoverOne({
                       'So11111111111111111111111111111111111111112')) &&
                 (p.kind !== 'dbc-surplus' || r.surplusClaimable === true) &&
                 (!swap || r.ammVaultLamports > 0) &&
-                ([
-                  'openorders-close',
-                  'marginfi-close',
-                  'pump-volume-close',
-                ].includes(p.kind)
-                  ? r.closable === true
+                (p.kind === 'marinade-claim'
+                  ? r.claimable === true
                   : [
-                        'jito-claim-close',
-                        'kamino-farm-close',
-                        'jupiter-dca-close',
+                        'openorders-close',
+                        'marginfi-close',
+                        'mango-close',
+                        'pump-volume-close',
                       ].includes(p.kind)
-                    ? r.rentOnlyCandidate === true && r.pilotReview === true
-                    : true),
+                    ? r.closable === true
+                    : [
+                          'jito-claim-close',
+                          'kamino-farm-close',
+                          'jupiter-dca-close',
+                        ].includes(p.kind)
+                      ? r.rentOnlyCandidate === true && r.pilotReview === true
+                      : true),
             ),
         ) &&
           (p.kind !== 'nonce' ||
@@ -481,6 +493,7 @@ export async function recoverOne({
         'stake-withdraw',
         'vote-withdraw',
         'jito-claim-close',
+        'marinade-claim',
       ].includes(p.kind)
         ? (await rpc('getEpochInfo', [{ commitment: 'confirmed' }])).epoch
         : 0;

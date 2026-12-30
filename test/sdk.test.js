@@ -371,15 +371,32 @@ test('a temporarily active or cached wallet is reviewed exactly once when it bec
     }
   }
 });
-test('all 42 modules have independent routes and incomplete coverage blocks every route', async (t) => {
+test('all 44 modules have independent routes and incomplete coverage blocks every route', async (t) => {
   const r = full();
   delete r.protocols.modules.sample;
-  assert.equal(expectedModules.length, 42);
+  assert.equal(expectedModules.length, 44);
   for (const m of Object.values(r.protocols.modules))
     m.findings = [{ kind: 'token', lamports: 100000 }];
-  mock(t, () => r);
+  const asked = [];
+  mock(t, (url, init) => {
+    asked.push(new Headers(init.headers).get('x-solsaver-sources'));
+    return r;
+  });
   const a = await scanFull(wallet);
-  assert.equal(a.routes.modules.length, 42);
+  // The SDK asks for every source it knows, Mango and Marinade included.
+  assert.ok(
+    asked.every(
+      (h) =>
+        h ===
+        'vote-withdraw-authority,save-solend,mango-v4-accounts,marinade-tickets',
+    ),
+  );
+  assert.equal(a.routes.modules.length, 44);
+  for (const name of ['mango-v4-accounts', 'marinade-tickets'])
+    assert.equal(
+      a.routes.modules.find((m) => m.name === name).route,
+      'owner-review',
+    );
   assert.equal(
     a.routes.modules.filter((m) => m.route === 'check-bulk-inventory').length,
     2,

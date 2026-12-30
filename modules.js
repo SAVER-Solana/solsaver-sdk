@@ -41,4 +41,6 @@ export const expectedModules = Object.freeze([
   'token-2022-holder-fees',
   'nft-index-das',
   'save-solend',
+  'mango-v4-accounts',
+  'marinade-tickets',
 ]);

@@ -1,6 +1,6 @@
 # SOLSAVER SDK
 
-Scan Solana wallets for recoverable account rent, inspect history and 42 scan modules, and monitor changes from a trading bot, agent or dashboard. A public address is enough to start. Signing is separate and optional.
+Scan Solana wallets for recoverable account rent, inspect history and 44 scan modules, and monitor changes from a trading bot, agent or dashboard. A public address is enough to start. Signing is separate and optional.
 
 [**Auto Recovery Quickstart for trading bots**](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/tools/QUICKSTART.md) · Try a full preview offline, then integrate an idle wallet with your strategy.
 
@@ -12,7 +12,7 @@ SDK 0.22.0 adds single-use creator payouts for LaunchLab SOL, PumpSwap and Meteo
 
 SDK 0.21.0 adds seven single-use operator paths for retired accounts across OpenBook, Serum, Pump Volume, Marginfi, Jupiter DCA, Kamino Farms and Jito. Each requires explicit authorization, fresh verification and a matching plan. Save deposits are review only. See the [operator limits](operator/README.md).
 
-[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.23.2 supports 17 modules with single-use grants in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 23 modules require review or provide inventory.
+[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.24.0 supports 19 modules with single-use grants, including Mango Markets account closes and Marinade ticket claims, in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 23 modules require review or provide inventory.
 
 ## First scan
 
@@ -54,9 +54,9 @@ Example output for one empty token account (illustrative, before fees):
 
 SOLSAVER runs as an MCP server, so Claude, Cursor and other MCP clients can check a wallet and give the owner a claim link. Read-only: it never asks for a key and cannot sign or send.
 
-**No install:** add `https://solsaver.site/mcp` as a custom connector (Streamable HTTP, no sign-in). It checks token accounts; the owner starts the full 42-source scan from the claim link.
+**No install:** add `https://solsaver.site/mcp` as a custom connector (Streamable HTTP, no sign-in). It checks token accounts; the owner starts the full 44-source scan from the claim link.
 
-**Local**, with the full 42-source scan inside the assistant:
+**Local**, with the full 44-source scan inside the assistant:
 
 ```json
 {
@@ -66,7 +66,7 @@ SOLSAVER runs as an MCP server, so Claude, Cursor and other MCP clients can chec
 }
 ```
 
-Tools: `scan_wallet` (42 sources, or token accounts only with `full: false`) and `create_claim_link` (a private link where the owner reviews the fees and claims in their own wallet). Set `SOLSAVER_INTEGRATION_KEY` in the server's `env` to attribute claims to your [partner account](https://solsaver.site/partners) and earn 25% of the service fee.
+Tools: `scan_wallet` (44 sources, or token accounts only with `full: false`) and `create_claim_link` (a private link where the owner reviews the fees and claims in their own wallet). Set `SOLSAVER_INTEGRATION_KEY` in the server's `env` to attribute claims to your [partner account](https://solsaver.site/partners) and earn 25% of the service fee.
 
 ## Pick a scan
 

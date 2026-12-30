@@ -91,7 +91,7 @@ function build(toPubkey = recipient) {
   };
 }
 test('exact reconstruction, cooldown, redirected service and limits', () => {
-  assert.equal(capabilities().length, 42);
+  assert.equal(capabilities().length, 44);
   assert.equal(
     verify(p, build().plan, action(p, src, 1, 999), 5000).net,
     1596000,
@@ -627,4 +627,172 @@ test('DCA combines only the order and two empty vaults, preserving user balances
   assert.throws(() => dcaAction(policy, keys, rows));
   b[120] = 1;
   assert.throws(() => dcaState(account, encode(b, DCA)), /ACTIVE_DCA/);
+});
+
+test('Mango and Marinade: rebuilt locally, only empty accounts and due tickets, exact SOL', async () => {
+  const { PublicKey } = await import('@solana/web3.js');
+  const { MANGO, MARINADE, MARINADE_STATE, mangoClosable, claimLamports } =
+    await import('./verify.mjs');
+  const tag = (s) => Buffer.from(hash(s).slice(0, 16), 'hex');
+  const group = Keypair.generate().publicKey;
+  // A Mango v4 account: five lists after offset 420, free slots marked 0xFFFF.
+  function mango({ used = -1, liquidated = 0 } = {}) {
+    const lists = [
+      [8, 184, 16],
+      [4, 120, 48],
+      [4, 304, 0],
+      [8, 96, 2],
+    ];
+    const size =
+      420 + lists.reduce((n, [c, w], i) => n + (i ? 4 : 0) + 4 + c * w, 0) + 8;
+    const b = Buffer.alloc(size);
+    tag('account:MangoAccount').copy(b);
+    group.toBuffer().copy(b, 8);
+    user.publicKey.toBuffer().copy(b, 40);
+    b[140] = liquidated;
+    let o = 420;
+    lists.forEach(([count, width, at], i) => {
+      if (i) o += 4;
+      b.writeUInt32LE(count, o);
+      o += 4;
+      for (let k = 0; k < count; k++)
+        b.writeUInt16LE(i === used && k === 0 ? 2 : 0xffff, o + k * width + at);
+      o += count * width;
+    });
+    return b;
+  }
+  function ticket({ epoch = 230n, beneficiary = user.publicKey } = {}) {
+    const b = Buffer.alloc(88);
+    tag('account:TicketAccountData').copy(b);
+    new PublicKey(MARINADE_STATE).toBuffer().copy(b, 8);
+    beneficiary.toBuffer().copy(b, 40);
+    b.writeBigUInt64LE(256517512n, 72);
+    b.writeBigUInt64LE(epoch, 80);
+    return b;
+  }
+  const row = (owner, data, lamports) => ({
+    owner,
+    lamports,
+    executable: false,
+    data: [data.toString('base64'), 'base64'],
+  });
+  const grant = (kind, data, gross, feeBps) => ({
+    ...p,
+    kind,
+    dataHash: hash(data),
+    grossLamports: gross,
+    feeBps,
+    maxServiceLamports: gross,
+    minNetLamports: 1,
+  });
+  const plan = (g, instruction, fee = 5000) => {
+    const service = Number(
+      (BigInt(g.grossLamports - fee) * BigInt(g.feeBps)) / 10000n,
+    );
+    const tx = new Transaction({
+      feePayer: user.publicKey,
+      recentBlockhash: String(Keypair.generate().publicKey),
+    }).add(
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 100000 }),
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 0 }),
+      instruction,
+      SystemProgram.transfer({
+        fromPubkey: user.publicKey,
+        toPubkey: recipient,
+        lamports: service,
+      }),
+    );
+    return {
+      accounts: [account],
+      wallet,
+      serviceWallet,
+      kind: g.kind,
+      advanceLamports: 0,
+      serviceFeeBps: g.feeBps,
+      grossLamports: g.grossLamports,
+      networkFeeLamports: fee,
+      customerNetLamports: g.grossLamports - fee - service,
+      serviceFeeLamports: service,
+      computeUnitLimit: 100000,
+      computeUnitPriceMicroLamports: 0,
+      transaction: tx
+        .serialize({ requireAllSignatures: false })
+        .toString('base64'),
+    };
+  };
+
+  // Mango: account_close(force_close = false) to the wallet, 20% unique tier.
+  const m = mango(),
+    mRow = row(MANGO, m, 40479360),
+    mGrant = grant('mango-close', m, 40479360, 2000),
+    mIx = action(mGrant, mRow, 0, 999);
+  assert.ok(mangoClosable(m));
+  assert.deepEqual([...mIx.data], [...tag('global:account_close'), 0]);
+  assert.equal(String(mIx.keys[0].pubkey), String(group));
+  assert.equal(verify(mGrant, plan(mGrant, mIx), mIx, 5000).net, 32379488);
+  for (let used = 0; used < 4; used++)
+    assert.equal(mangoClosable(mango({ used })), false, 'list ' + used);
+  for (const data of [mango({ used: 2 }), mango({ liquidated: 1 })])
+    assert.throws(
+      () =>
+        action(grant('mango-close', data, 40479360, 2000), row(MANGO, data, 40479360), 0, 999),
+      /VERIFICATION_FAILED/,
+    );
+  // Another program owning the same bytes is refused.
+  assert.throws(
+    () => action(mGrant, row(MARINADE, m, 40479360), 0, 999),
+    /VERIFICATION_FAILED/,
+  );
+
+  // Marinade: claim pays the ticket amount plus its rent; due two epochs after creation.
+  const t = ticket(),
+    gross = claimLamports('marinade-claim', 1503360, t),
+    tRow = row(MARINADE, t, 1503360),
+    tGrant = grant('marinade-claim', t, gross, 300),
+    tIx = action(tGrant, tRow, 232, 999);
+  assert.equal(gross, 256517512 + 1503360);
+  assert.deepEqual([...tIx.data], [...tag('global:claim')]);
+  assert.equal(
+    String(tIx.keys[1].pubkey),
+    'Du3Ysj1wKbxPKkuPPnvzQLQh8oMSVifs3jGZjJWXFmHN',
+  );
+  assert.ok(tIx.keys.every((k) => !k.isSigner));
+  const result = verify(tGrant, plan(tGrant, tIx), tIx, 5000);
+  assert.equal(result.service, Math.floor(((gross - 5000) * 300) / 10000));
+  assert.throws(() => action(tGrant, tRow, 231, 999), /VERIFICATION_FAILED/);
+  // A grant made from the ticket balance alone does not match what the claim pays.
+  assert.throws(
+    () => action({ ...tGrant, grossLamports: 1503360 }, tRow, 232, 999),
+    /SOURCE_CHANGED/,
+  );
+  const foreign = ticket({ beneficiary: Keypair.generate().publicKey });
+  assert.throws(
+    () =>
+      action(
+        grant('marinade-claim', foreign, gross, 300),
+        row(MARINADE, foreign, 1503360),
+        232,
+        999,
+      ),
+    /VERIFICATION_FAILED/,
+  );
+  // A redirected recipient in the plan is caught by the byte comparison.
+  const redirected = plan(tGrant, tIx);
+  redirected.transaction = new Transaction({
+    feePayer: user.publicKey,
+    recentBlockhash: String(Keypair.generate().publicKey),
+  })
+    .add(
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 100000 }),
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 0 }),
+      tIx,
+      SystemProgram.transfer({
+        fromPubkey: user.publicKey,
+        toPubkey: Keypair.generate().publicKey,
+        lamports: result.service,
+      }),
+    )
+    .serialize({ requireAllSignatures: false })
+    .toString('base64');
+  assert.throws(() => verify(tGrant, redirected, tIx, 5000), /MESSAGE_CHANGED/);
 });

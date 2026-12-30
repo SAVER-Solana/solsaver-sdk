@@ -31,7 +31,7 @@ export const TOOLS = [
   {
     name: 'scan_wallet',
     description:
-      'Check a Solana wallet for SOL locked in empty token accounts, excess rent, nonce accounts, creator fees, stake and more, 42 sources in all. Read-only and free; needs only the public address. Returns what can be claimed now and what is worth a review.',
+      'Check a Solana wallet for SOL locked in empty token accounts, excess rent, nonce accounts, creator fees, stake and more, 44 sources in all. Read-only and free; needs only the public address. Returns what can be claimed now and what is worth a review.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -39,7 +39,7 @@ export const TOOLS = [
         full: {
           type: 'boolean',
           description:
-            'Check all 42 sources (slower, up to a few minutes). Default true. False checks token accounts only, in seconds.',
+            'Check all 44 sources (slower, up to a few minutes). Default true. False checks token accounts only, in seconds.',
         },
       },
       required: ['address'],
@@ -134,7 +134,7 @@ export function createHandler(deps = {}) {
         ? !!routes?.complete
         : !!result.recoverySummary?.complete;
     const lines = [
-      `Wallet ${address} · ${depth === 'full' ? 'full scan (42 sources)' : 'token-account scan'}${complete ? '' : ' · INCOMPLETE, do not rely on it'}`,
+      `Wallet ${address} · ${depth === 'full' ? 'full scan (44 sources)' : 'token-account scan'}${complete ? '' : ' · INCOMPLETE, do not rely on it'}`,
       !complete
         ? 'Token-account totals are provisional. Retry before claiming.'
         : inv.accounts
@@ -170,7 +170,7 @@ export function createHandler(deps = {}) {
         (result.stakeChecked
           ? 'Only token accounts and stake were checked; the'
           : 'Only token accounts were checked; the') +
-          ' full 42-source scan is available at ' +
+          ' full 44-source scan is available at ' +
           SITE +
           '.',
       );

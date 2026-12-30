@@ -220,7 +220,8 @@ async function request(
           : {}),
         ...(paged ? { 'x-solsaver-report': 'paged-nonces' } : {}),
         // Names the sources this version knows beyond the first 40. The server leaves out others.
-        'x-solsaver-sources': 'vote-withdraw-authority,save-solend',
+        'x-solsaver-sources':
+          'vote-withdraw-authority,save-solend,mango-v4-accounts,marinade-tickets',
       },
       body: body ? JSON.stringify(body) : undefined,
     });

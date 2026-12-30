@@ -18,6 +18,8 @@ export const sources = Object.freeze({
   'raydium-creator': 'raydium-cpmm-creator',
   'openorders-close': Object.freeze(['openbook-v1', 'serum-v3']),
   'marginfi-close': 'marginfi-accounts',
+  'mango-close': 'mango-v4-accounts',
+  'marinade-claim': 'marinade-tickets',
   'pump-volume-close': 'pump-volume-accounts',
   'jito-claim-close': 'jito-claim-status',
   'jupiter-dca-close': 'jupiter-dca',
@@ -94,6 +96,51 @@ export function readVote(d) {
     throw Error('UNSUPPORTED_VOTE_ACCOUNT');
   }
 }
+export const MANGO = '4MangoMjqJ2firMokCjjGgoK8d4MXcrgL7XJaL3w6fVg';
+export const MARINADE = 'MarBmsSgKXdrN1egZf5sqe1TMai9K1rChYNDJgjq7aD';
+export const MARINADE_STATE = '8szGkuLTAux9XMgZ2vtY39jVSowEcpBfFfD8hXSEqdGC';
+/**
+ * A Mango v4 account Mango itself would close: nothing in use in any of its five lists (token,
+ * Serum3, perp, perp order, conditional swap), not being liquidated, not in a health region.
+ * Decoded independently of the server; any other layout is refused.
+ */
+export function mangoClosable(d) {
+  const tag = createHash('sha256')
+    .update('account:MangoAccount')
+    .digest()
+    .subarray(0, 8);
+  if (d.length < 424 || !d.subarray(0, 8).equals(tag) || d[140] || d[141])
+    return false;
+  const lists = [
+    [184, (o) => d.readUInt16LE(o + 16) !== 0xffff],
+    [120, (o) => d.readUInt16LE(o + 48) !== 0xffff],
+    [304, (o) => d.readUInt16LE(o) !== 0xffff],
+    [96, (o) => d.readUInt16LE(o + 2) !== 0xffff],
+    [200, (o) => d[o + 84] !== 0],
+  ];
+  let at = 420;
+  for (const [i, [size, used]] of lists.entries()) {
+    if (i) at += 4;
+    if (at + 4 > d.length) return false;
+    const n = d.readUInt32LE(at);
+    at += 4;
+    if (n > 64 || at + n * size > d.length) return false;
+    for (let k = 0; k < n; k++) if (used(at + k * size)) return false;
+    at += n * size;
+  }
+  return true;
+}
+/**
+ * SOL the claim pays the wallet: the account's balance, or for a Marinade ticket its unstaked
+ * amount (from Marinade's reserve) plus the ticket's own balance. Use this as grossLamports.
+ */
+export function claimLamports(kind, lamports, d) {
+  if (kind !== 'marinade-claim') return lamports;
+  need(d.length === 88, 'SOURCE_CHANGED');
+  const total = BigInt(lamports) + d.readBigUInt64LE(72);
+  need(total <= BigInt(Number.MAX_SAFE_INTEGER), 'SOURCE_CHANGED');
+  return Number(total);
+}
 export function action(p, info, epoch, slot, farm) {
   const user = address(p.wallet),
     key = address(p.account),
@@ -104,7 +151,7 @@ export function action(p, info, epoch, slot, farm) {
       info.data[1] === 'base64' &&
       d.toString('base64') === info.data[0] &&
       hash(d) === p.dataHash &&
-      p.grossLamports === info.lamports &&
+      p.grossLamports === claimLamports(p.kind, info.lamports, d) &&
       natural(info.lamports) &&
       info.lamports > 0,
     'SOURCE_CHANGED',
@@ -181,6 +228,45 @@ export function action(p, info, epoch, slot, farm) {
         meta(pda('rebalance_fee_pool', key.toBuffer())),
       ],
     );
+  }
+  if (p.kind === 'mango-close') {
+    need(info.owner === MANGO && mangoClosable(d) && isUser(40));
+    return instruction(
+      [...tag('global:account_close'), 0],
+      [
+        meta(new PublicKey(d.subarray(8, 40))),
+        meta(key, true),
+        meta(user, false, true),
+        meta(user, true),
+        meta(address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')),
+      ],
+    );
+  }
+  if (p.kind === 'marinade-claim') {
+    need(
+      info.owner === MARINADE &&
+        d.length === 88 &&
+        d.subarray(0, 8).equals(tag('account:TicketAccountData')) &&
+        d.subarray(8, 40).equals(address(MARINADE_STATE).toBuffer()) &&
+        isUser(40) &&
+        natural(epoch) &&
+        BigInt(epoch) >= u64(80) + 2n,
+    );
+    const state = address(MARINADE_STATE);
+    return instruction(tag('global:claim'), [
+      meta(state, true),
+      meta(
+        PublicKey.findProgramAddressSync(
+          [state.toBuffer(), Buffer.from('reserve')],
+          owner,
+        )[0],
+        true,
+      ),
+      meta(key, true),
+      meta(user, true),
+      meta(address('SysvarC1ock11111111111111111111111111111111')),
+      meta(SystemProgram.programId),
+    ]);
   }
   if (p.kind === 'pump-volume-close') {
     need(
