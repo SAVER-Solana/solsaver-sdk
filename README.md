@@ -6,6 +6,8 @@ Scan Solana wallets for recoverable account rent, inspect history and 44 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
+SDK 0.24.0 adds Mango Markets account closes and Marinade unstake ticket claims: 44 scan modules, and both are in the operator with single-use grants.
+
 SDK 0.23.0 adds `createReviewLink({ claimAll: true })`: a private link that opens Claim all on solsaver.site once the owner connects the scanned wallet. Other findings keep their own review in the same report. The owner still reviews and approves each transaction in the wallet.
 
 SDK 0.22.0 adds single-use creator payouts for LaunchLab SOL, PumpSwap and Meteora DBC. DBC trading fees can return to existing token accounts with a separate opt-in. Verify the new net amount before every grant.
