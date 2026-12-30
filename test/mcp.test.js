@@ -113,6 +113,22 @@ test('without a human check the token scan answers, and errors become plain advi
   assert.match(bad.content[0].text, /never a private key/);
 });
 
+test('a trial key or a paused full scan still gets the token scan', async () => {
+  for (const code of ['QUICK_ONLY', 'SCAN_BUDGET_DEEP']) {
+    const handle = createHandler({
+      scanFull: async () => {
+        throw Object.assign(Error('x'), { code });
+      },
+      scan: async () => ({
+        bulkInventory: { accounts: 0, close: 0, excess: 0, grossLamports: 0n },
+        recoverySummary: { complete: true },
+      }),
+    });
+    const r = (await call(handle, 'scan_wallet', { address: wallet })).result;
+    assert.notEqual(r.isError, true, code);
+    assert.equal(r.structuredContent.depth, 'quick');
+  }
+});
 test('a claim link is attributed only when a partner key is set', async () => {
   let asked;
   const make = (integrationKey) =>
@@ -130,12 +146,12 @@ test('a claim link is attributed only when a partner key is set', async () => {
     });
   const r = (await call(make(''), 'create_claim_link', { address: wallet }))
     .result;
-  assert.deepEqual(asked, {});
+  assert.deepEqual(asked, { claimAll: true });
   assert.match(r.content[0].text, /#handoff=a{48}/);
   await call(make('ss_' + 'b'.repeat(64)), 'create_claim_link', {
     address: wallet,
   });
-  assert.deepEqual(asked, { attribute: true });
+  assert.deepEqual(asked, { claimAll: true, attribute: true });
 });
 
 test('the command speaks JSON-RPC on stdout only', async () => {

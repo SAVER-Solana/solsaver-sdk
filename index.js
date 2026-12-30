@@ -25,6 +25,9 @@ const HINTS = {
   BELOW_BULK_THRESHOLD: 'too few accounts for bulk; offer createReviewLink()',
   FEE_LIMIT: 'the service rate is above your maxFeeBps; nothing was signed',
   BELOW_MINIMUM: 'the estimate is below your minimum; nothing was signed',
+  CLI_UNAVAILABLE_OR_CHANGED:
+    'execute() needs the exact solsaver-cli commit from the SDK README next to the SDK; nothing was signed',
+  QUICK_ONLY: 'this key allows quick scans only; use scan()',
 };
 export class SolsaverError extends Error {
   constructor(code, status, retryAfterMs) {
@@ -279,6 +282,27 @@ async function request(
   }
 }
 
+// While waiting for a scan that has already started, a short network failure or a gateway error is
+// not an answer: read the same report again. Starting a scan is never repeated.
+async function poll(path, body, signal, paged) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request(path, body, signal, paged);
+    } catch (error) {
+      const short =
+        error.code === 'NETWORK_ERROR' ||
+        (error.code === 'HTTP_ERROR' && [502, 503, 504].includes(error.status));
+      if (!short || attempt >= 4) throw error;
+      try {
+        await wait(1000 * 2 ** attempt, undefined, { signal });
+      } catch (e) {
+        signal.throwIfAborted();
+        throw e;
+      }
+    }
+  }
+}
+
 function deadline({ signal, timeoutMs = 60000 }, max = 300000) {
   check(
     Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= max,
@@ -329,10 +353,10 @@ export async function scan(wallet, options = {}) {
         throw e;
       }
       if (Date.now() >= heartbeatAt) {
-        await request('/' + id + '/heartbeat', { clientId }, signal);
+        await poll('/' + id + '/heartbeat', { clientId }, signal);
         heartbeatAt = Date.now() + 10000;
       }
-      report = await request('/' + id, undefined, signal);
+      report = await poll('/' + id, undefined, signal);
     }
   } finally {
     if (id)
@@ -659,7 +683,7 @@ export async function scanFull(wallet, options = {}) {
         ) {
           // The final read includes every nonce row and server-side recovery filtering.
           if (report.history?.noncePage) {
-            report = await request('/' + id, undefined, signal, false);
+            report = await poll('/' + id, undefined, signal, false);
             validate(report, wallet, id);
             check(!report.history?.noncePage);
             if (report.deepStatus !== deepStatus) continue;
@@ -675,7 +699,7 @@ export async function scanFull(wallet, options = {}) {
         throw e;
       }
       if (Date.now() >= heartbeatAt) {
-        await request('/' + id + '/heartbeat', { clientId }, signal);
+        await poll('/' + id + '/heartbeat', { clientId }, signal);
         heartbeatAt = Date.now() + 10000;
       }
       const query = Number.isSafeInteger(report.revision)
@@ -684,7 +708,7 @@ export async function scanFull(wallet, options = {}) {
           '&recovery=' +
           encodeURIComponent(report.recoveryRevision ?? '')
         : '';
-      const update = await request('/' + id + query, undefined, signal);
+      const update = await poll('/' + id + query, undefined, signal);
       if (!update?.unchanged) report = update;
     }
   } finally {

@@ -142,6 +142,27 @@ test('HTTP errors do not leak response bodies or retry', async (t) => {
   });
   assert.equal(f.mock.callCount(), 1);
 });
+test('a short failure while waiting reads the same scan again and never starts a second one', async (t) => {
+  let reads = 0;
+  const f = mock(t, (url, init) => {
+    if (init?.method === 'POST' && url.endsWith('/api/scans'))
+      return { ...report(), quickStatus: 'running' };
+    if (url.endsWith('/release')) return {};
+    if (++reads === 1) throw TypeError('fetch failed');
+    if (reads === 2) return new Response('bad gateway', { status: 502 });
+    return report();
+  });
+  const result = await scan(wallet);
+  assert.equal(result.wallet, wallet);
+  assert.equal(
+    f.mock.calls.filter(
+      ({ arguments: [url, init] }) =>
+        url.endsWith('/api/scans') && init.method === 'POST',
+    ).length,
+    1,
+  );
+  assert.equal(reads, 3);
+});
 test('stops polling and releases on timeout', async (t) => {
   const f = mock(t, () => ({ ...report(), quickStatus: 'running' }));
   await assert.rejects(scan(wallet, { timeoutMs: 50 }), {

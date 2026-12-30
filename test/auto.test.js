@@ -184,10 +184,46 @@ test('lost response reconciles existing ticket instead of sending again; unresol
   f.fail = true;
   await assert.rejects(f.run(f.opts), /lost response/);
   f.receipt.state = 'pending';
+  f.receipt.finalizedAccounts = 0;
   assert.equal((await f.run(f.opts)).state, 'held');
   f.receipt.state = 'complete';
+  f.receipt.finalizedAccounts = 1;
   assert.equal((await f.run(f.opts)).state, 'settled');
   assert.equal(f.counters.scan, 1);
+  assert.equal(f.counters.submit, 1);
+});
+test('a job that stopped early is closed only when every sent signature is final and accounted for', async (t) => {
+  const f = await fixture(t);
+  f.fail = true;
+  await assert.rejects(f.run(f.opts), /lost response/);
+  // Blocked, or a different count than what was sent: held, and the ticket is kept.
+  for (const [state, finalizedAccounts] of [
+    ['blocked', 1],
+    ['pending', 0],
+    ['partial', 2],
+  ]) {
+    Object.assign(f.receipt, { state, finalizedAccounts });
+    assert.equal((await f.run(f.opts)).state, 'held');
+  }
+  assert.equal(f.counters.finality, 0);
+  assert.ok(JSON.parse(await readFile(f.file, 'utf8')).ticket);
+  Object.assign(f.receipt, { state: 'pending', finalizedAccounts: 1 });
+  // The chain itself must agree: a failed lookup keeps the ticket.
+  const { makeAutoRecovery: make } = await import(
+    new URL('auto.js', import.meta.resolve('solsaver-sdk'))
+  );
+  await assert.rejects(
+    make({
+      checkBulkStatus: async () => f.receipt,
+      verifyFinality: async () => {
+        throw Error('UNVERIFIED_SETTLEMENT');
+      },
+    })(f.opts),
+    /UNVERIFIED_SETTLEMENT/,
+  );
+  assert.ok(JSON.parse(await readFile(f.file, 'utf8')).ticket);
+  assert.equal((await f.run(f.opts)).state, 'settled');
+  assert.equal(JSON.parse(await readFile(f.file, 'utf8')).ticket, null);
   assert.equal(f.counters.submit, 1);
 });
 test('pre-sign refusal releases only the unused reservation', async (t) => {

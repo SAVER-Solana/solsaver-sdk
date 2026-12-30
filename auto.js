@@ -192,6 +192,23 @@ export function makeAutoRecovery({
           await save(stateDir, file, state);
           return { state: 'settled', receipt };
         }
+        // The job stopped early (a last small batch below your floor, for one). Every signature is
+        // written to the journal before it is sent, so when your own RPC shows all of them finalized
+        // and they account for exactly what was settled, nothing is in flight: close this ticket.
+        // Anything else stays held.
+        if (
+          receipt.state !== 'blocked' &&
+          receipt.finalizedAccounts > 0 &&
+          state.submissions?.length > 0 &&
+          state.submissions.reduce((n, s) => n + s.accounts, 0) ===
+            receipt.finalizedAccounts
+        ) {
+          await verifyFinality(rpc, state.submissions, receipt, signal);
+          state.ticket = null;
+          state.submissions = [];
+          await save(stateDir, file, state);
+          return { state: 'settled', receipt };
+        }
         return { state: 'held', receipt };
       }
       const today = date();

@@ -12,6 +12,24 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.14.1: a batch under --min-net-sol ends the round, not the timer. Same checks before signing.
+  {
+    ...shared,
+    direct: '7e7036ed6825cc13a904850aa0d03adfc1625ed9e4022be84a09c2a903c8289b',
+    eligibility: '9fb21ea9468eb0357f2928cc4a0725786bf6009e47572073fe29b67bb20dd765',
+    scan: 'f586da888c19d5cb4a196c08b6d6612eaa89ec0d7724bca5860c149a61227f24',
+    solsaver: '3e239040e895129d78a0a76332afcf8fe4e596cd1051b0a30eac3d9818b7cd26',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
+  // 1.14.0 bundles SDK 0.24.0: Mango Markets and Marinade.
+  {
+    ...shared,
+    direct: '7e7036ed6825cc13a904850aa0d03adfc1625ed9e4022be84a09c2a903c8289b',
+    eligibility: '9fb21ea9468eb0357f2928cc4a0725786bf6009e47572073fe29b67bb20dd765',
+    scan: 'f586da888c19d5cb4a196c08b6d6612eaa89ec0d7724bca5860c149a61227f24',
+    solsaver: '8f0c698fae1733fd47c9caceb47927937de9f5dba7688b41df5599c68d46209b',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.13.0 bundles the expanded creator operator.
   {
     ...shared,

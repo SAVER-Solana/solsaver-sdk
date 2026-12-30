@@ -79,6 +79,8 @@ function advice(error) {
       SITE +
       ' later.'
     );
+  if (['INTEGRATION_DENIED', 'INTEGRATION_LIMIT'].includes(code))
+    return 'The SOLSAVER_INTEGRATION_KEY on this server was refused or has used its scans for today. The operator can check it at ' + SITE + '/partners.';
   if (code === 'NETWORK_ERROR')
     return 'solsaver.site could not be reached. Try again shortly.';
   return (
@@ -113,6 +115,9 @@ export function createHandler(deps = {}) {
             'TURNSTILE_REQUIRED',
             'TURNSTILE_UNAVAILABLE',
             'SCAN_BUDGET',
+            'SCAN_BUDGET_DEEP',
+            // A trial key allows quick scans only.
+            'QUICK_ONLY',
           ].includes(error?.code)
         )
           throw error;
@@ -206,7 +211,8 @@ export function createHandler(deps = {}) {
   async function claimLink({ address }) {
     const report = await quick(address, { integrationKey, timeoutMs: 120000 });
     const link = await report.createReviewLink(
-      integrationKey ? { attribute: true } : {},
+      // After the owner connects this wallet the page opens Claim all, ready to review.
+      { claimAll: true, ...(integrationKey ? { attribute: true } : {}) },
     );
     const minutes = Math.max(
       1,
