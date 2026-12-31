@@ -52,7 +52,7 @@ Every error is a `SolsaverError` with a stable `code` to branch on; the message 
 
 **Only cleaning your own bot wallet?** You do not need the SDK. One [CLI](https://solsaver.site/bots) command scans and claims on its own: `node solsaver-cli.cjs claim --keypair bot.json --yes --every 6h --min-net-sol 0.01`.
 
-**Building for other people's wallets?** Scan with the SDK and send owners a private review link (`await report.createReviewLink({ attribute: true })` with your key). Through the [partner program](https://solsaver.site/partners) you earn 25% of SOLSAVER's service fee on their claims.
+**Building for other people's wallets?** Scan with the SDK and send owners a private review link (`await report.createReviewLink({ attribute: true })` with your key). Through the [partner program](https://solsaver.site/partners) you earn 25% of SOLSAVER's service fee on their eligible finalized SOL claims.
 
 Example output for one empty token account (illustrative, before fees):
 
@@ -76,7 +76,7 @@ SOLSAVER runs as an MCP server, so Claude, Cursor and other MCP clients can chec
 }
 ```
 
-Tools: `scan_wallet` (44 sources, or token accounts only with `full: false`) and `create_claim_link` (a private link where the owner reviews the fees and claims in their own wallet). Set `SOLSAVER_INTEGRATION_KEY` in the server's `env` to attribute claims to your [partner account](https://solsaver.site/partners) and earn 25% of the service fee.
+Tools: `scan_wallet` (44 sources, or token accounts only with `full: false`) and `create_claim_link` (a private link where the owner reviews the fees and claims in their own wallet). Set `SOLSAVER_INTEGRATION_KEY` in the server's `env` to attribute claims to your [partner account](https://solsaver.site/partners) and earn 25% of the service fee on eligible finalized SOL claims.
 
 ## Pick a scan
 
@@ -497,7 +497,7 @@ for (const row of rows) console.log(row.state, row.mint, row.netRaw, row.partial
 ```
 
 - Each deposit is one transaction, paid out with its interest in the deposited token. A SOL deposit arrives as wrapped SOL (WSOL).
-- Your machine rebuilds the transaction from the deposit as your own RPC sees it, compares every byte and simulates it. The transaction itself fails if the wallet would receive less than `netRaw`.
+- Your machine rebuilds the transaction from the deposit as your own RPC sees it, compares every byte and simulates it. The transaction checks that the receiving account ends with at least its reviewed opening balance plus `netRaw`. Avoid concurrent activity in that receiving token account while approving. The signed transaction is not a guarantee against external balance changes after simulation.
 - A position with a loan is never listed or touched. Repay the loan with Save first.
 - When most of a pool is lent out, only the free part is paid. `partial` is then true and the rest stays in Save. When Save cannot pay at all, the row is `skipped` with `SAVE_UNAVAILABLE` and nothing is signed.
 - The wallet pays the network fee in SOL, and the deposit for a new token account when one is needed (`depositLamports`).
