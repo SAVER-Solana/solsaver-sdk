@@ -6,6 +6,8 @@ Scan Solana wallets for recoverable account rent, inspect history and 44 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
+SDK 0.25.1 checks every direct withdrawal status against the signed transaction and stops before another signature if the outcome is pending.
+
 SDK 0.25.0 withdraws deposits from Save (formerly Solend) with a key on your computer. Save is closing and its website goes offline on 1 March 2027. See [Withdraw deposits from Save](#withdraw-deposits-from-save). It also adds the verified source hashes for CLI 1.15.0.
 
 SDK 0.24.3 adds the verified source hashes for CLI 1.14.2. Existing approved CLI versions remain supported.
@@ -507,7 +509,9 @@ Save upgraded its program on 28 December 2026 and that version is not published.
 
 ### Rates and results
 
-Stake withdrawal and Save deposits carry a 3% rate. The wallet needs a little SOL for the network fee. Rows end as `settled`, `pending` (check again later), `failed` or `skipped` (the account changed after the scan). The CLI does all of this in `claim --keypair`.
+Stake withdrawal and Save deposits carry a 3% rate. The wallet needs a little SOL for the network fee. Rows end as `settled`, `pending` (check again later), `failed` or `skipped` (the account changed after the scan). The CLI offers these steps in `claim --keypair`.
+
+From SDK 0.25.1, `claimDirect` stops at the first pending transaction. Keep the signature and check finality on your RPC before starting another run. The returned rows only cover attempted items. Every status response must match the locally signed transaction. If your optional `onStep` callback throws or rejects, the run stops with `STEP_REPORT_FAILED`. Read `error.rows` for the outcomes already recorded, including the current row, and `error.cause` for the callback error. A reporting error does not reverse a transaction.
 
 ## Let the owner review a finding
 

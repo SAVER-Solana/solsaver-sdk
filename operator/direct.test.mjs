@@ -99,6 +99,8 @@ function setup({
   simulate,
   stakeData = data,
   submitFails,
+  poll,
+  twice,
   own = [{ confirmationStatus: 'finalized', err: null }],
   receiver = [1_000_000],
 } = {}) {
@@ -107,6 +109,7 @@ function setup({
     wallet,
     claims: [{ kind: 'stake-withdraw', account, lamports: BigInt(gross) }],
   };
+  if (twice) report.claims.push(report.claims[0]);
   scanHandles.set(report, scanId);
   const json = (status, body) => new Response(JSON.stringify(body), { status });
   const fetcher = async (url, init) => {
@@ -147,13 +150,15 @@ function setup({
     const path = url.replace('https://solsaver.site/api/scans/' + scanId, '');
     if (path === '/plans')
       return planError ? json(409, { error: planError }) : json(201, proposal);
+    if (poll && path === '/plans/' + planId + '/status')
+      return json(200, poll(require58(calls.submitted.at(-1).signature)));
     if (path === '/plans/' + planId + '/submit') {
       const tx = Transaction.from(Buffer.from(body.transaction, 'base64'));
       calls.submitted.push(tx);
       if (submitFails) throw new TypeError('fetch failed');
       return json(200, {
         signature: require58(tx.signature),
-        status: 'finalized',
+        status: poll ? 'submitted' : 'finalized',
         settlement: { matched: true },
       });
     }
@@ -416,4 +421,41 @@ test('a live program, another authority or a higher rate stops the run before si
     await assert.rejects(run(extra), code);
     assert.equal(calls.submitted.length, 0);
   }
+});
+
+test('every status response must match the local signature', async () => {
+  for (const wrong of [undefined, 'unrelated']) {
+    const { run, calls } = setup({
+      poll: () => ({ signature: wrong, status: 'finalized', settlement: { matched: true } }),
+    });
+    await assert.rejects(run(), e => e.message === 'RECEIPT_MISMATCH' &&
+      e.signature === require58(calls.submitted[0].signature));
+  }
+  const { run } = setup({
+    poll: signature => ({ signature, status: 'finalized', settlement: { matched: true } }),
+  });
+  assert.equal((await run())[0].state, 'settled');
+});
+
+test('a failed reporting callback never emits a second skipped outcome', async () => {
+  for (const asyncFailure of [false, true]) {
+    const { run, calls } = setup({ twice: true });
+    const events = [];
+    await assert.rejects(run({ onStep(row) {
+      events.push(row.state);
+      if (asyncFailure) return Promise.reject(Error('reporting error'));
+      throw Error('reporting error');
+    } }), error => error.message === 'STEP_REPORT_FAILED' &&
+      error.cause.message === 'reporting error' && error.rows.length === 1 &&
+      error.rows[0].signature === require58(calls.submitted[0].signature));
+    assert.deepEqual(events, ['settled']);
+    assert.equal(calls.submitted.length, 1);
+  }
+});
+
+test('a pending submission stops the direct run before another signing request', async () => {
+  const { run, calls } = setup({ twice: true, submitFails: true });
+  const rows = await run({onStep: row => { row.state = 'settled'; }});
+  assert.deepEqual(rows.map(row => row.state), ['pending']);
+  assert.equal(calls.submitted.length, 1);
 });

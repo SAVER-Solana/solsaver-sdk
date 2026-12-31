@@ -125,23 +125,28 @@ export async function claimDirect({
     if (!kinds.includes(claim.kind) || !Object.hasOwn(DIRECT_KINDS, claim.kind))
       continue;
     signal?.throwIfAborted();
+    let row;
     try {
-      const row = await (claim.kind === 'save-withdraw' ? save : one)(claim);
-      rows.push(row);
-      onStep(row);
+      row = await (claim.kind === 'save-withdraw' ? save : one)(claim);
     } catch (error) {
       const code = /** @type {Error} */ (error).message;
       if (SECURITY_CODES.includes(code)) throw error;
-      const row = {
+      row = {
         kind: claim.kind,
         account: claim.account,
         ...(claim.kind === 'save-withdraw' ? { reserve: claim.reserve } : {}),
         state: 'skipped',
         reason: code,
       };
-      rows.push(row);
-      onStep(row);
     }
+    rows.push(row);
+    // A consumer's reporting failure cannot turn a submitted transaction into a skip.
+    try {
+      await onStep({ ...row });
+    } catch (cause) {
+      throw Object.assign(Error('STEP_REPORT_FAILED', { cause }), { rows });
+    }
+    if (row.state === 'pending') break;
   }
   return rows;
 
@@ -383,6 +388,7 @@ export async function claimDirect({
       ) {
         await wait(2000);
         status = await api('/plans/' + plan.id + '/status');
+        if (status?.signature !== signature) throw mismatch();
       }
     } catch (error) {
       if (/** @type {Error} */ (error).message === 'RECEIPT_MISMATCH')

@@ -27,7 +27,7 @@ node tools/quickstart.mjs PUBLIC_ADDRESS
 Copy the reviewed [quickstart.mjs](quickstart.mjs) into your bot beside its entry point. Install the tested pair in the **bot project** and commit your lockfile. The CLI is required for execution.
 
 ```sh
-npm install --save-exact solsaver-sdk@0.25.0
+npm install --save-exact solsaver-sdk@0.25.1
 npm install github:SAVER-Solana/solsaver-cli#25907666f068f781ad175db6e684d1bca080c8f4
 ```
 

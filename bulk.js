@@ -12,6 +12,15 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.15.1 bundles SDK 0.25.1 and stops after unresolved direct transactions.
+  {
+    ...shared,
+    direct: 'b0d3875cf5c64b113bff97e9d493c60f162ae1ca44f4247a8afae06f6c641f87',
+    eligibility: '9fb21ea9468eb0357f2928cc4a0725786bf6009e47572073fe29b67bb20dd765',
+    scan: '731d5613a911870280459cc2f80f536cb98aff6bf4d163cf66fef5cee790521a',
+    solsaver: '396f4882490f6655627f78f816f94decc346dfeec6bb57541564c68fc762298e',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.15.0 bundles SDK 0.25.0 and adds the Save step. Same checks before signing for bulk claims.
   {
     ...shared,
