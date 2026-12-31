@@ -199,6 +199,7 @@ test('a job that stopped early is closed only when every sent signature is final
   // Blocked, or a different count than what was sent: held, and the ticket is kept.
   for (const [state, finalizedAccounts] of [
     ['blocked', 1],
+    ['unknown', 1],
     ['pending', 0],
     ['partial', 2],
   ]) {
@@ -305,4 +306,29 @@ test('required full coverage never downgrades to quick or spends a depleted scan
   assert.equal((await f.run(f.opts)).state, 'scan-unavailable');
   assert.equal(f.counters.prepare, 0);
   assert.equal(f.counters.sign, 0);
+});
+
+test('early close accepts only the matching RPC response for this journal', async (t) => {
+  const f = await fixture(t);
+  f.fail = true;
+  await assert.rejects(f.run(f.opts), /lost response/);
+  const resume = makeAutoRecovery({
+    checkBulkStatus: async () => ({ state: 'pending', finalizedAccounts: 1 }),
+  });
+  let stale = true;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const { id, method, params } = JSON.parse(options.body);
+    assert.equal(method, 'getSignatureStatuses');
+    assert.deepEqual(params[0], ['2'.repeat(88)]);
+    return Response.json({
+      jsonrpc: '2.0',
+      id: stale ? 'unrelated' : id,
+      result: { value: [{ confirmationStatus: 'finalized', err: null }] },
+    });
+  });
+  await assert.rejects(resume(f.opts), /UNVERIFIED_SETTLEMENT/);
+  assert.ok(JSON.parse(await readFile(f.file, 'utf8')).ticket);
+  stale = false;
+  assert.equal((await resume(f.opts)).state, 'settled');
+  assert.equal(f.counters.submit, 1);
 });

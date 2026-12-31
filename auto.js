@@ -34,13 +34,14 @@ async function independentlyFinalized(rpc, submissions, receipt, signal) {
       ),
       'INVALID_SIGNATURE',
     );
+    const id = randomUUID();
     const response = await fetch(rpc, {
       method: 'POST',
       redirect: 'error',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         jsonrpc: '2.0',
-        id: 1,
+        id,
         method: 'getSignatureStatuses',
         params: [signatures, { searchTransactionHistory: true }],
       }),
@@ -52,7 +53,9 @@ async function independentlyFinalized(rpc, submissions, receipt, signal) {
     requireValue(response.ok, 'FINALITY_UNAVAILABLE');
     const body = await response.json();
     requireValue(
-      !body.error &&
+      body?.jsonrpc === '2.0' &&
+        body.id === id &&
+        !body.error &&
         Array.isArray(body.result?.value) &&
         body.result.value.length === signatures.length &&
         body.result.value.every(
@@ -197,7 +200,7 @@ export function makeAutoRecovery({
         // and they account for exactly what was settled, nothing is in flight: close this ticket.
         // Anything else stays held.
         if (
-          receipt.state !== 'blocked' &&
+          ['pending', 'partial'].includes(receipt.state) &&
           receipt.finalizedAccounts > 0 &&
           state.submissions?.length > 0 &&
           state.submissions.reduce((n, s) => n + s.accounts, 0) ===
