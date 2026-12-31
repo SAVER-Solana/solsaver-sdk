@@ -6,6 +6,8 @@ Scan Solana wallets for recoverable account rent, inspect history and 44 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
+SDK 0.25.0 withdraws deposits from Save (formerly Solend) with a key on your computer. Save is closing and its website goes offline on 1 March 2027. See [Withdraw deposits from Save](#withdraw-deposits-from-save). It also adds the verified source hashes for CLI 1.15.0.
+
 SDK 0.24.3 adds the verified source hashes for CLI 1.14.2. Existing approved CLI versions remain supported.
 
 SDK 0.24.2 checks that each finality response matches its JSON-RPC request. Auto Recovery keeps the journal open when a response is mismatched or a job status is unknown.
@@ -475,9 +477,37 @@ const rows = await claimDirect({
 
 Closing is permanent and ends a deploy that still uses the buffer, so a buffer touched in the last 7 days, or one your RPC has no history for, is skipped (`RECENT_BUFFER`, `BUFFER_AGE_UNKNOWN`). A deployed program is never touched. A buffer whose authority is a multisig is closed from that multisig, not here.
 
+### Withdraw deposits from Save
+
+Save (formerly Solend) announced in December 2026 that it is closing. Its website goes offline on 1 March 2027. After that, a deposit can only be withdrawn on chain. From SDK 0.25.0 a full scan lists deposits without a loan in `saveDeposits`. They are never withdrawn unless you name the kind:
+
+```js
+import { scanFull } from 'solsaver-sdk'
+import { claimDirect } from 'solsaver-sdk/direct'
+
+const result = await scanFull(signer.address, { signer })
+for (const d of result.saveDeposits) console.log(d.mint, d.estimatedRaw, d.decimals)
+
+const rows = await claimDirect({
+  report: result, signer, rpc, serviceWallet,
+  kinds: ['save-withdraw'],
+  maxFeeBps: 300, // 3%, taken from what is paid out
+})
+for (const row of rows) console.log(row.state, row.mint, row.netRaw, row.partial)
+```
+
+- Each deposit is one transaction, paid out with its interest in the deposited token. A SOL deposit arrives as wrapped SOL (WSOL).
+- Your machine rebuilds the transaction from the deposit as your own RPC sees it, compares every byte and simulates it. The transaction itself fails if the wallet would receive less than `netRaw`.
+- A position with a loan is never listed or touched. Repay the loan with Save first.
+- When most of a pool is lent out, only the free part is paid. `partial` is then true and the rest stays in Save. When Save cannot pay at all, the row is `skipped` with `SAVE_UNAVAILABLE` and nothing is signed.
+- The wallet pays the network fee in SOL, and the deposit for a new token account when one is needed (`depositLamports`).
+- `saveDeposits` is empty while withdrawals are switched off on solsaver.site.
+
+Save upgraded its program on 28 December 2026 and that version is not published. We tested this against the program built from its public source, not with a real deposit. The simulation on your RPC runs the live program, and a result that differs is never signed.
+
 ### Rates and results
 
-Stake withdrawal carries the 3% stake rate. The wallet needs a little SOL for the network fee. Rows end as `settled`, `pending` (check again later), `failed` or `skipped` (the account changed after the scan). The CLI does all of this in `claim --keypair`.
+Stake withdrawal and Save deposits carry a 3% rate. The wallet needs a little SOL for the network fee. Rows end as `settled`, `pending` (check again later), `failed` or `skipped` (the account changed after the scan). The CLI does all of this in `claim --keypair`.
 
 ## Let the owner review a finding
 
@@ -534,4 +564,4 @@ permission to sign. Only a complete scan should prompt review. The quick count
 `closeOnlyReviewAccounts` covers empty accounts where the wallet can close but does not own
 the account. Those accounts never enter bulk amounts or automatic signing.
 
-Save (formerly Solend) deposits and loan records are for review only. Estimated deposits do not count toward recoverable SOL. Neither the operator nor bulk recovery can withdraw them.
+Save (formerly Solend) deposits do not count toward recoverable SOL. `claimDirect` can withdraw deposits without a loan (see above). Loan records are for review only. Neither the operator nor bulk recovery can withdraw them.

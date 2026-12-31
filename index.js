@@ -510,9 +510,34 @@ function fullResult(report, reused, integrationKey) {
             lamports: BigInt(row.lamports),
           }),
         );
+  // Deposits in Save (formerly Solend) without a loan, for claimDirect({ kinds: ['save-withdraw'] }).
+  // Their value is in the deposited token, not SOL, so they are kept apart from claims.
+  const saveDeposits = [];
+  for (const row of protocols.modules['save-solend']?.findings ?? [])
+    for (const d of Array.isArray(row?.deposits) ? row.deposits : [])
+      if (
+        d?.withdrawable === true &&
+        !row.borrowEntries &&
+        [row.account, d.reserve, d.mint].every((a) => typeof a === 'string') &&
+        Number.isSafeInteger(d.decimals) &&
+        /^[1-9]\d{0,19}$/.test(d.estimatedRaw)
+      )
+        saveDeposits.push(
+          Object.freeze({
+            kind: 'save-withdraw',
+            account: row.account,
+            reserve: d.reserve,
+            receipt: row.receipt === true,
+            mint: d.mint,
+            decimals: d.decimals,
+            estimatedRaw: BigInt(d.estimatedRaw),
+            limited: d.limited === true,
+          }),
+        );
   const full = {
     ...result,
     claims: Object.freeze(claims),
+    saveDeposits: Object.freeze(saveDeposits),
     routes: recoveryRoutes(result),
   };
   scanHandles.set(full, report.id);

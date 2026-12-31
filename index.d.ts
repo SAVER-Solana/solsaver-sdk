@@ -123,6 +123,22 @@ export interface RecoveryRoutes {
 }
 export interface FullScan extends Scan {
   readonly routes: RecoveryRoutes;
+  /**
+   * Deposits in Save (formerly Solend) without a loan, for claimDirect({ kinds: ['save-withdraw'] }).
+   * estimatedRaw is in the deposited token's smallest unit, before fees. Never part of SOL totals.
+   */
+  readonly saveDeposits: readonly {
+    readonly kind: 'save-withdraw';
+    readonly account: string;
+    readonly reserve: string;
+    /** True for a deposit receipt held in the wallet, false for a position in Save. */
+    readonly receipt: boolean;
+    readonly mint: string;
+    readonly decimals: number;
+    readonly estimatedRaw: bigint;
+    /** Part of it is lent out: a withdrawal may pay only part now. */
+    readonly limited: boolean;
+  }[];
   coverage: {
     supported: boolean;
     expected: number;

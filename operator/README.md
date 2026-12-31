@@ -4,7 +4,7 @@ For bot-owned mainnet wallets. No live transaction has been qualified for this r
 
 ```sh
 npm pkg set overrides.jayson=5.1.0
-npm install --save-exact solsaver-sdk@0.24.3 @solana/web3.js@1.98.4 bs58@6.0.0
+npm install --save-exact solsaver-sdk@0.25.0 @solana/web3.js@1.98.4 bs58@6.0.0
 ```
 
  The public bulk threshold and signing scope are unchanged.
@@ -48,7 +48,7 @@ No key or network request is needed to print the map. The [44 modules](../module
 | marginfi-accounts | marginfi-close only without active balances, flags or liquidation record |
 | known-mint-authorities-and-fees, token-2022-holder-fees | Review authorities, fees and token accounts |
 | nft-index-das | Review assets. No automatic burn |
-| save-solend | Deposit estimates and debt review only. No withdrawal |
+| save-solend | No operator grant. Deposits without a loan are withdrawn with `claimDirect` and the kind save-withdraw (SDK 0.25.0, see the SDK README) or with `claim --keypair` in CLI 1.15.0. Debt is for review only |
 | mango-v4-accounts | mango-close only for accounts with nothing in use in any token, Serum, perp, order or swap list, not being liquidated. Mango has stopped trading |
 | marinade-tickets | marinade-claim for delayed-unstake tickets at least two epochs old where the wallet is the beneficiary. Use the grossLamports from fingerprint: the ticket amount plus its rent. At most 3% |
 

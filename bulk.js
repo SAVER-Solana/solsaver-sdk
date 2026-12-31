@@ -12,6 +12,15 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.15.0 bundles SDK 0.25.0 and adds the Save step. Same checks before signing for bulk claims.
+  {
+    ...shared,
+    direct: 'd55b5a78284de06601fc30dc961af47558de48d192d6fd9c18d2687bf6c24b52',
+    eligibility: '9fb21ea9468eb0357f2928cc4a0725786bf6009e47572073fe29b67bb20dd765',
+    scan: '731d5613a911870280459cc2f80f536cb98aff6bf4d163cf66fef5cee790521a',
+    solsaver: '8e3c886ef6747fd3cb925fdd66f0f0c016a2e778acb273716e13d072641e271f',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.14.2 bundles SDK 0.24.3. Only the CLI version constant changed in the checked sources.
   {
     ...shared,

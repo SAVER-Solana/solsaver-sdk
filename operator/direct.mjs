@@ -1,10 +1,12 @@
-// Claims SOL outside token accounts for a wallet whose key is on this computer: deactivated stake,
-// and leftover program-deploy buffers when the caller names them. The server proposes each transaction; this file rebuilds it from the chain on the
+// Claims outside token-account rent for a wallet whose key is on this computer: deactivated stake,
+// and, when the caller names them, leftover program-deploy buffers and deposits in Save (formerly
+// Solend, see save.mjs). The server proposes each transaction; this file rebuilds it from the chain on the
 // caller's own RPC, checks every byte, the recipient and the rate, simulates it and only then
 // signs. One account per transaction. Nothing is signed when a check fails.
 import { Transaction } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { action, verify, hash, need, natural, address } from './verify.mjs';
+import { saveKeys, saveAction } from './save.mjs';
 import { scanHandles } from '../routes.js';
 import { validRpc } from '../bulk.js';
 
@@ -13,6 +15,7 @@ const MAINNET = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
 export const DIRECT_KINDS = Object.freeze({
   'stake-withdraw': 300,
   'buffer-close': 2000,
+  'save-withdraw': 300,
 });
 /** A buffer touched more recently can belong to a deploy that is still running: left alone. */
 export const BUFFER_IDLE_SECONDS = 7 * 86400;
@@ -115,12 +118,15 @@ export async function claimDirect({
     rpc = chain(rpcUrl, fetcher, signal);
   need((await rpc('getGenesisHash')) === MAINNET, 'WRONG_CHAIN');
   const rows = [];
-  for (const claim of report.claims ?? []) {
+  for (const claim of [
+    ...(report.claims ?? []),
+    ...(report.saveDeposits ?? []),
+  ]) {
     if (!kinds.includes(claim.kind) || !Object.hasOwn(DIRECT_KINDS, claim.kind))
       continue;
     signal?.throwIfAborted();
     try {
-      const row = await one(claim);
+      const row = await (claim.kind === 'save-withdraw' ? save : one)(claim);
       rows.push(row);
       onStep(row);
     } catch (error) {
@@ -129,6 +135,7 @@ export async function claimDirect({
       const row = {
         kind: claim.kind,
         account: claim.account,
+        ...(claim.kind === 'save-withdraw' ? { reserve: claim.reserve } : {}),
         state: 'skipped',
         reason: code,
       };
@@ -243,6 +250,105 @@ export async function claimDirect({
         (sim.accounts[2] === null || sim.accounts[2].lamports === 0);
     }
     need(matches, 'SIMULATION_MISMATCH');
+    return send(plan, tx, { kind, account, networkLamports: fee }, () => ({
+      netLamports: net,
+      serviceLamports: service,
+    }));
+  }
+
+  /** One deposit in Save: rebuilt and simulated on the caller's RPC, paid out in its own token. */
+  async function save(claim) {
+    const { kind, account } = claim;
+    const load = async (list, extra = {}) => {
+      const r = await rpc('getMultipleAccounts', [
+        list,
+        { encoding: 'base64', commitment: 'confirmed', ...extra },
+      ]);
+      need(
+        natural(r?.context?.slot) && r.value?.length === list.length,
+        'RPC_FAILED',
+      );
+      return r;
+    };
+    const plan = await api('/plans', {
+      kind,
+      accounts: claim.receipt ? [account] : [account, claim.reserve],
+      advanceApproved: false,
+    });
+    need(
+      isId(plan.id) &&
+        natural(plan.expiresAt) &&
+        plan.transactionVersion !== 1 &&
+        typeof plan.transaction === 'string' &&
+        plan.transaction.length <= 1644,
+      'VERIFICATION_FAILED',
+    );
+    need(
+      natural(plan.serviceFeeBps) &&
+        plan.serviceFeeBps <= Math.min(maxFeeBps, DIRECT_KINDS[kind]),
+      'FEE_LIMIT',
+    );
+    const p = {
+      wallet,
+      serviceWallet,
+      claim,
+      feeBps: plan.serviceFeeBps,
+      maxNetworkLamports: 100000,
+    };
+    const keys = await saveKeys(p, async (list) => (await load(list)).value);
+    const { context, value: before } = await load(keys.list);
+    const rent = await rpc('getMinimumBalanceForRentExemption', [
+      165,
+      { commitment: 'confirmed' },
+    ]);
+    const message = Transaction.from(Buffer.from(plan.transaction, 'base64'))
+      .serializeMessage()
+      .toString('base64');
+    const fee = (
+      await rpc('getFeeForMessage', [message, { commitment: 'confirmed' }])
+    ).value;
+    const action = saveAction(p, plan, keys, before, rent, fee);
+    // Other customers of the pool and payments to either wallet move balances between the reads.
+    let failed = false,
+      matches = false;
+    for (let n = 0; n < 5 && !matches; n++) {
+      if (n) await wait(1000);
+      const { value: now } = await load(keys.list);
+      const { value: sim } = await rpc('simulateTransaction', [
+        plan.transaction,
+        {
+          encoding: 'base64',
+          sigVerify: false,
+          commitment: 'confirmed',
+          minContextSlot: context.slot,
+          accounts: { encoding: 'base64', addresses: keys.list },
+        },
+      ]);
+      failed = !sim || sim.err !== null;
+      matches =
+        !failed &&
+        sim.accounts?.length === keys.list.length &&
+        action.matches(now, sim.accounts);
+    }
+    // Save itself refused, for example because its limit per hour is reached. Nothing is signed.
+    need(!failed, 'SAVE_UNAVAILABLE');
+    need(matches, 'SIMULATION_MISMATCH');
+    return send(
+      plan,
+      action.tx,
+      {
+        kind,
+        account,
+        reserve: claim.reserve,
+        networkLamports: fee,
+        ...action.result,
+      },
+      () => ({}),
+    );
+  }
+
+  /** Signs a checked transaction, submits it and waits for finality. */
+  async function send(plan, tx, base, settled) {
     need(Date.now() < plan.expiresAt, 'PLAN_EXPIRED');
     const bytes = tx.serializeMessage();
     const [dict] = await signer.signTransactions([
@@ -257,7 +363,7 @@ export async function claimDirect({
       'SIGNATURE_MISMATCH',
     );
     const signature = bs58.encode(tx.signature);
-    const base = { kind, account, signature, networkLamports: fee };
+    base = { ...base, signature };
     const mismatch = () =>
       Object.assign(Error('RECEIPT_MISMATCH'), { signature });
     // From here the signed transaction may be on its way. Whatever goes wrong, the row carries its
@@ -311,8 +417,7 @@ export async function claimDirect({
         return {
           ...base,
           state: 'settled',
-          netLamports: net,
-          serviceLamports: service,
+          ...settled(),
         };
     }
     return { ...base, state: 'pending' };

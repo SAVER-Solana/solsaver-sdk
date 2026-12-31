@@ -386,6 +386,46 @@ test('signing session refuses a switched wallet, expiry or cancellation', async 
   assert.throws(check, { name: 'AbortError' });
 });
 
+test('a full scan lists only Save deposits that can be withdrawn here', async (t) => {
+  const { report } = setup(t);
+  const [position, reserve, mint] = [
+    'BPFLoaderUpgradeab1e11111111111111111111111',
+    'So1endDq2YkqhipRh3WViPa8hdiSpxWy6z3Z6tMCpAo',
+    'So11111111111111111111111111111111111111112',
+  ];
+  Object.assign(report, {
+    deepStatus: 'complete',
+    history: { status: 'complete', nonces: [], findings: [], errors: [] },
+    protocols: {
+      status: 'complete',
+      modules: Object.fromEntries(
+        expectedModules.map((name) => [name, { status: 'complete', findings: [] }]),
+      ),
+    },
+  });
+  const deposit = { reserve, mint, decimals: 9, estimatedRaw: '2500000000', limited: false };
+  report.protocols.modules['save-solend'].findings = [
+    { account: position, borrowEntries: 0, deposits: [{ ...deposit, withdrawable: true }, deposit] },
+    { account: position, borrowEntries: 1, deposits: [{ ...deposit, withdrawable: true }] },
+    { account: position, borrowEntries: 0 },
+  ];
+  report.quick.scannedAt = new Date().toISOString();
+  const result = await scanFull(wallet, { timeoutMs: 2000, pollMs: 1 });
+  assert.deepEqual(result.saveDeposits, [
+    {
+      kind: 'save-withdraw',
+      account: position,
+      reserve,
+      receipt: false,
+      mint,
+      decimals: 9,
+      estimatedRaw: 2500000000n,
+      limited: false,
+    },
+  ]);
+  assert.equal(result.claims.length, 0, 'never mixed with SOL claims');
+});
+
 test('a full scan lists the wallet\'s own deploy buffers as buffer-close claims', async (t) => {
   const { report } = setup(t);
   const buffer = 'BPFLoaderUpgradeab1e11111111111111111111111';
