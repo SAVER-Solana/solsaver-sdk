@@ -6,6 +6,8 @@ Scan Solana wallets for recoverable account rent, inspect history and 44 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
+SDK 0.24.2 checks that each finality response matches its JSON-RPC request. Auto Recovery keeps the journal open when a response is mismatched or a job status is unknown.
+
 SDK 0.24.1 keeps a running scan going through a short network failure, closes an automatic job that stopped early once your own RPC confirms it, accepts CLI 1.14.0 and 1.14.1 and makes MCP claim links open Claim all.
 
 SDK 0.24.0 adds Mango Markets account closes and Marinade unstake ticket claims: 44 scan modules, and both are in the operator with single-use grants.
