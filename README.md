@@ -6,26 +6,6 @@ Scan Solana wallets for recoverable account rent, inspect history and 44 scan mo
 
 [Developer guide](https://solsaver.site/developer) · [npm](https://www.npmjs.com/package/solsaver-sdk) · [Examples](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/examples) · [Security](https://github.com/SAVER-Solana/solsaver-sdk/blob/main/SECURITY.md)
 
-SDK 0.25.1 checks every direct withdrawal status against the signed transaction and stops before another signature if the outcome is pending.
-
-SDK 0.25.0 withdraws deposits from Save (formerly Solend) with a key on your computer. Save is closing and its website goes offline on 1 March 2027. See [Withdraw deposits from Save](#withdraw-deposits-from-save). It also adds the verified source hashes for CLI 1.15.0.
-
-SDK 0.24.3 adds the verified source hashes for CLI 1.14.2. Existing approved CLI versions remain supported.
-
-SDK 0.24.2 checks that each finality response matches its JSON-RPC request. Auto Recovery keeps the journal open when a response is mismatched or a job status is unknown.
-
-SDK 0.24.1 keeps a running scan going through a short network failure, closes an automatic job that stopped early once your own RPC confirms it, accepts CLI 1.14.0 and 1.14.1 and makes MCP claim links open Claim all.
-
-SDK 0.24.0 adds Mango Markets account closes and Marinade unstake ticket claims: 44 scan modules, and both are in the operator with single-use grants.
-
-SDK 0.23.0 adds `createReviewLink({ claimAll: true })`: a private link that opens Claim all on solsaver.site once the owner connects the scanned wallet. Other findings keep their own review in the same report. The owner still reviews and approves each transaction in the wallet.
-
-SDK 0.22.0 adds single-use creator payouts for LaunchLab SOL, PumpSwap and Meteora DBC. DBC trading fees can return to existing token accounts with a separate opt-in. Verify the new net amount before every grant.
-
-SDK 0.21.0 adds seven single-use operator paths for retired accounts across OpenBook, Serum, Pump Volume, Marginfi, Jupiter DCA, Kamino Farms and Jito. Each requires explicit authorization, fresh verification and a matching plan. Save deposits are review only. See the [operator limits](operator/README.md).
-
-[Operator guide for bots](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator) · SDK 0.24.0 supports 19 modules with single-use grants, including Mango Markets account closes and Marinade ticket claims, in `solsaver-sdk/operator`. Install the optional peers in the guide. Only the two existing bulk modules support recurring cleanup. The remaining 23 modules require review or provide inventory.
-
 ## First scan
 
 Use Node.js 22+ and ES modules. Scanning has no runtime dependencies.
@@ -52,7 +32,9 @@ try {
 
 Every error is a `SolsaverError` with a stable `code` to branch on; the message adds a plain next step for the common ones.
 
-**Only cleaning your own bot wallet?** You do not need the SDK. One [CLI](https://solsaver.site/bots) command scans and claims on its own: `node solsaver-cli.cjs claim --keypair bot.json --yes --every 6h --min-net-sol 0.01`.
+Read `bulkCandidateAccounts` for the number of potential cleanup accounts. `bulkGrossLamports` is the gross estimate before fees. Treat an incomplete scan as partial data and request a quote before estimating net proceeds.
+
+Prefer a terminal? [Scan with the CLI](https://github.com/SAVER-Solana/solsaver-cli#quick-start) using just a public address. For automated workflows see the [operator guide](https://github.com/SAVER-Solana/solsaver-sdk/tree/main/operator).
 
 **Building for other people's wallets?** Scan with the SDK and send owners a private review link (`await report.createReviewLink({ attribute: true })` with your key). Through the [partner program](https://solsaver.site/partners) you earn 25% of SOLSAVER's service fee on their eligible finalized SOL claims.
 
@@ -358,10 +340,10 @@ For `BELOW_BULK_THRESHOLD` or `BULK_NOT_AVAILABLE`, offer private web review. On
 
 ## Optional mainnet execution for operators
 
-**This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. Use SDK 0.20.4 or later with CLI 1.11.2 below. Install the exact optional CLI source alongside the SDK and commit your lockfile.
+**This can sign and submit real transactions.** Read [SECURITY.md](SECURITY.md) first. For a standalone dry run use the official CLI with the job code and its `--dry-run` option. The example pins CLI 1.15.1 for SDK 0.25.1. Install the exact optional CLI source alongside the SDK and commit your lockfile.
 
 ```sh
-npm install github:SAVER-Solana/solsaver-cli#25907666f068f781ad175db6e684d1bca080c8f4
+npm install github:SAVER-Solana/solsaver-cli#ba94248fa8335d0c1a46d385b077a5e62bf19921
 ```
 
 Provide a Solana Kit compatible signer you control. The approval callback must return exactly `true`. Use an independent account-to-action map created by the operator. This example also requires a separate approval function from your application.
@@ -569,3 +551,23 @@ permission to sign. Only a complete scan should prompt review. The quick count
 the account. Those accounts never enter bulk amounts or automatic signing.
 
 Save (formerly Solend) deposits do not count toward recoverable SOL. `claimDirect` can withdraw deposits without a loan (see above). Loan records are for review only. Neither the operator nor bulk recovery can withdraw them.
+
+## Release notes
+
+SDK 0.25.1 checks every direct withdrawal status against the signed transaction and stops before another signature if the outcome is pending.
+
+SDK 0.25.0 withdraws deposits from Save (formerly Solend) with a key on your computer. Save is closing and its website goes offline on 1 March 2027. See [Withdraw deposits from Save](#withdraw-deposits-from-save). It also adds the verified source hashes for CLI 1.15.0.
+
+SDK 0.24.3 adds the verified source hashes for CLI 1.14.2. Existing approved CLI versions remain supported.
+
+SDK 0.24.2 checks that each finality response matches its JSON-RPC request. Auto Recovery keeps the journal open when a response is mismatched or a job status is unknown.
+
+SDK 0.24.1 keeps a running scan going through a short network failure, closes an automatic job that stopped early once your own RPC confirms it, accepts CLI 1.14.0 and 1.14.1 and makes MCP claim links open Claim all.
+
+SDK 0.24.0 adds Mango Markets account closes and Marinade unstake ticket claims: 44 scan modules, and both are in the operator with single-use grants.
+
+SDK 0.23.0 adds `createReviewLink({ claimAll: true })`: a private link that opens Claim all on solsaver.site once the owner connects the scanned wallet. Other findings keep their own review in the same report. The owner still reviews and approves each transaction in the wallet.
+
+SDK 0.22.0 adds single-use creator payouts for LaunchLab SOL, PumpSwap and Meteora DBC. DBC trading fees can return to existing token accounts with a separate opt-in. Verify the new net amount before every grant.
+
+SDK 0.21.0 adds seven single-use operator paths for retired accounts across OpenBook, Serum, Pump Volume, Marginfi, Jupiter DCA, Kamino Farms and Jito. Each requires explicit authorization, fresh verification and a matching plan. Save deposits are review only. See the [operator limits](operator/README.md).
