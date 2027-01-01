@@ -23,7 +23,7 @@ try {
   for (const f of pkg.files)
     assert.match(
       f.path,
-      /^(?:LICENSE|README\.md|SECURITY\.md|package\.json|index\.d\.ts|server\.json|(?:auto|bulk|deposits|eligibility|index|mcp|modules|routes)\.js|operator\/(?:README\.md|(?:index|cli|verify|creator|direct|finds|order-books|save|tokens)\.mjs)|examples\/[a-z]+\.mjs)$/,
+      /^(?:LICENSE|README\.md|SECURITY\.md|package\.json|index\.d\.ts|server\.json|(?:auto|bulk|deposits|eligibility|index|mcp|modules|routes)\.js|operator\/(?:README\.md|(?:index|cli|verify|creator|direct|finds|kamino|order-books|save|tokens)\.mjs)|examples\/[a-z]+\.mjs)$/,
     );
   const run = (cmd, args) =>
     execFileSync(cmd, args, { cwd: tmp, stdio: 'inherit' });
