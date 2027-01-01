@@ -1,13 +1,14 @@
 // Claims outside token-account rent for a wallet whose key is on this computer: deactivated stake,
 // and, when the caller names them, every other find this package can rebuild: creator fees, excess
-// SOL, empty app accounts and more (finds.mjs), leftover program-deploy buffers, and deposits in
-// Save (formerly Solend, see save.mjs). The server proposes each transaction; this file rebuilds it from the chain on the
-// caller's own RPC, checks every byte, the recipient and the rate, simulates it and only then
+// SOL, empty app accounts and more (finds.mjs), leftover program-deploy buffers, deposits in Save
+// (formerly Solend, see save.mjs) and tokens left on Serum and OpenBook v1 (order-books.mjs). The
+// server proposes each transaction; this file rebuilds it from the chain on the caller's own RPC, checks every byte, the recipient and the rate, simulates it and only then
 // signs. One account per transaction. Nothing is signed when a check fails.
 import { Transaction } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { action, verify, hash, need, natural, address } from './verify.mjs';
 import { saveKeys, saveAction } from './save.mjs';
+import { orderBookKeys, orderBookAction } from './order-books.mjs';
 import { CONFIRMED, FIND_KINDS, LIVE_KINDS, rebuild } from './finds.mjs';
 import { scanHandles } from '../routes.js';
 import { validRpc } from '../bulk.js';
@@ -18,9 +19,29 @@ export const DIRECT_KINDS = Object.freeze({
   'stake-withdraw': 300,
   'buffer-close': 2000,
   'save-withdraw': 300,
+  'openorders-settle': 1000,
   ...FIND_KINDS,
 });
 export { ROUTINE_KINDS } from './finds.mjs';
+/** Claims that pay out in their own tokens: what to read, how to rebuild them, and the plain reason
+ * when the app itself refuses. A new one is a line here and its own file. */
+const DEPOSITS = {
+  'save-withdraw': {
+    accounts: (claim) =>
+      claim.receipt ? [claim.account] : [claim.account, claim.reserve],
+    keys: saveKeys,
+    action: saveAction,
+    refused: 'SAVE_UNAVAILABLE',
+    row: (claim) => ({ reserve: claim.reserve }),
+  },
+  'openorders-settle': {
+    accounts: (claim) => [claim.account],
+    keys: orderBookKeys,
+    action: orderBookAction,
+    refused: 'DEPOSIT_UNAVAILABLE',
+    row: () => ({}),
+  },
+};
 /** A buffer touched more recently can belong to a deploy that is still running: left alone. */
 export const BUFFER_IDLE_SECONDS = 7 * 86400;
 /** Refusals that mean the proposed transaction was wrong: never retried, the run stops. */
@@ -95,7 +116,7 @@ function chain(url, fetcher, signal) {
 /**
  * @param {{
  *   report: any, signer: any, rpc: string, serviceWallet: string, maxFeeBps: number,
- *   kinds?: string[], site?: string, signal?: AbortSignal, fetcher?: typeof fetch,
+ *   kinds?: string[], accounts?: string[], site?: string, signal?: AbortSignal, fetcher?: typeof fetch,
  *   wait?: (ms: number) => Promise<void>, onStep?: (row: any) => void
  * }} options
  */
@@ -106,6 +127,8 @@ export async function claimDirect({
   serviceWallet,
   maxFeeBps,
   kinds = ['stake-withdraw'],
+  // Only these accounts, when given. Everything else the report lists is left alone.
+  accounts,
   site = 'https://solsaver.site',
   signal,
   fetcher = fetch,
@@ -130,18 +153,23 @@ export async function claimDirect({
     rpc = chain(rpcUrl, fetcher, signal);
   need((await rpc('getGenesisHash')) === MAINNET, 'WRONG_CHAIN');
   const rows = [];
-  for (const claim of [
+  const queue = [
     ...(report.claims ?? []),
-    ...(report.saveDeposits ?? []),
-  ]) {
-    if (!kinds.includes(claim.kind) || !Object.hasOwn(DIRECT_KINDS, claim.kind))
+    ...(report.deposits ?? report.saveDeposits ?? []),
+  ];
+  for (const claim of queue) {
+    if (
+      !kinds.includes(claim.kind) ||
+      !Object.hasOwn(DIRECT_KINDS, claim.kind) ||
+      (accounts && !accounts.includes(claim.account))
+    )
       continue;
     signal?.throwIfAborted();
     let row;
     try {
       row = await (
-        claim.kind === 'save-withdraw'
-          ? save
+        Object.hasOwn(DEPOSITS, claim.kind)
+          ? deposit
           : Object.hasOwn(FIND_KINDS, claim.kind)
             ? find
             : one
@@ -152,7 +180,7 @@ export async function claimDirect({
       row = {
         kind: claim.kind,
         account: claim.account,
-        ...(claim.kind === 'save-withdraw' ? { reserve: claim.reserve } : {}),
+        ...DEPOSITS[claim.kind]?.row(claim),
         state: 'skipped',
         reason: code,
       };
@@ -165,6 +193,19 @@ export async function claimDirect({
       throw Object.assign(Error('STEP_REPORT_FAILED', { cause }), { rows });
     }
     if (row.state === 'pending') break;
+    // The order-book account is empty now. Its SOL follows when the caller also named that kind; a
+    // cancelled order can keep its slot for a while, so those wait for the next scan.
+    if (
+      claim.kind === 'openorders-settle' &&
+      row.state === 'settled' &&
+      !claim.openOrders
+    )
+      queue.push({
+        kind: 'openorders-close',
+        account: claim.account,
+        lamports: claim.lamports,
+        source: claim.source,
+      });
   }
   return rows;
 
@@ -388,9 +429,10 @@ export async function claimDirect({
     throw Error('AMOUNT_CHANGED');
   }
 
-  /** One deposit in Save: rebuilt and simulated on the caller's RPC, paid out in its own token. */
-  async function save(claim) {
-    const { kind, account } = claim;
+  /** One deposit: rebuilt and simulated on the caller's RPC, paid out in its own tokens. */
+  async function deposit(claim) {
+    const { kind, account } = claim,
+      app = DEPOSITS[kind];
     const load = async (list, extra = {}) => {
       const r = await rpc('getMultipleAccounts', [
         list,
@@ -404,7 +446,7 @@ export async function claimDirect({
     };
     const plan = await api('/plans', {
       kind,
-      accounts: claim.receipt ? [account] : [account, claim.reserve],
+      accounts: app.accounts(claim),
       advanceApproved: false,
     });
     need(
@@ -427,7 +469,7 @@ export async function claimDirect({
       feeBps: plan.serviceFeeBps,
       maxNetworkLamports: 100000,
     };
-    const keys = await saveKeys(p, async (list) => (await load(list)).value);
+    const keys = await app.keys(p, async (list) => (await load(list)).value);
     const { context, value: before } = await load(keys.list);
     const rent = await rpc('getMinimumBalanceForRentExemption', [
       165,
@@ -439,8 +481,8 @@ export async function claimDirect({
     const fee = (
       await rpc('getFeeForMessage', [message, { commitment: 'confirmed' }])
     ).value;
-    const action = saveAction(p, plan, keys, before, rent, fee);
-    // Other customers of the pool and payments to either wallet move balances between the reads.
+    const action = app.action(p, plan, keys, before, rent, fee);
+    // Other customers of the app and payments to either wallet move balances between the reads.
     let failed = false,
       matches = false;
     for (let n = 0; n < 5 && !matches; n++) {
@@ -462,8 +504,8 @@ export async function claimDirect({
         sim.accounts?.length === keys.list.length &&
         action.matches(now, sim.accounts);
     }
-    // Save itself refused, for example because its limit per hour is reached. Nothing is signed.
-    need(!failed, 'SAVE_UNAVAILABLE');
+    // The app itself refused, such as Save when its limit per hour is reached. Nothing is signed.
+    need(!failed, app.refused);
     need(matches, 'SIMULATION_MISMATCH');
     return send(
       plan,
@@ -471,7 +513,7 @@ export async function claimDirect({
       {
         kind,
         account,
-        reserve: claim.reserve,
+        ...app.row(claim),
         networkLamports: fee,
         ...action.result,
       },

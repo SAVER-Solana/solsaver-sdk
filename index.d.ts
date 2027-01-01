@@ -165,6 +165,28 @@ export interface FullScan extends Scan {
     /** Part of it is lent out: a withdrawal may pay only part now. */
     readonly limited: boolean;
   }[];
+  /**
+   * Everything the wallet left in apps that closed, each paid out in its own tokens: the deposits in
+   * Save above, and tokens from trades on Serum v3 and OpenBook v1 that were never moved to the
+   * wallet, for claimDirect({ kinds: ['openorders-settle'] }). Never part of SOL totals.
+   */
+  readonly deposits: readonly (
+    | FullScan['saveDeposits'][number]
+    | {
+        readonly kind: 'openorders-settle';
+        readonly account: string;
+        readonly source: 'serum-v3' | 'openbook-v1';
+        /** Orders still open there. They are cancelled first. */
+        readonly openOrders: number;
+        /** SOL held by the account. It can be claimed once the tokens are out. */
+        readonly lamports: bigint;
+        readonly assets: readonly {
+          readonly mint: string;
+          readonly decimals: number;
+          readonly estimatedRaw: bigint;
+        }[];
+      }
+  )[];
   coverage: {
     supported: boolean;
     expected: number;

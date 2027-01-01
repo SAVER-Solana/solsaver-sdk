@@ -12,6 +12,16 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.17.0 bundles SDK 0.28.0 and collects tokens from old trades. Same checks before signing for bulk claims.
+  {
+    ...shared,
+    direct: 'b82159a6b2c19657f236c5fd8a8402380486eda1428b47e77b1f6d04ce69e475',
+    deposits: '34efe6ff698d4fc2326bc170f70af8812fadc5777944d62a7752e01299fc12fd',
+    eligibility: '9fb21ea9468eb0357f2928cc4a0725786bf6009e47572073fe29b67bb20dd765',
+    scan: '03a6e8002055650379182daf55e191d79fcda453e56676df6768646b550cf980',
+    solsaver: '979c96ea8427f0e8f359cff13e02498c50d1853047cf2b5985eea9fc7103498e',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.16.0 bundles SDK 0.27.0 and claims the other finds. Same checks before signing for bulk claims.
   {
     ...shared,

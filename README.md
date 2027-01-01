@@ -537,6 +537,34 @@ for (const row of rows) console.log(row.state, row.mint, row.netRaw, row.partial
 
 Save upgraded its program on 28 December 2026 and that version is not published. We tested this against the program built from its public source, not with a real deposit. The simulation on your RPC runs the live program, and a result that differs is never signed.
 
+### Collect tokens from old Serum and OpenBook trades
+
+A trade on Serum v3 or OpenBook v1 paid out to an account at the market, not to the wallet. A second step, "settle", moved the tokens home, and the sites that offered it are gone. From SDK 0.28.0 a full scan lists those accounts in `deposits`. They are never collected unless you name the kind:
+
+```js
+import { scanFull } from 'solsaver-sdk'
+import { claimDirect } from 'solsaver-sdk/direct'
+
+const result = await scanFull(signer.address, { signer })
+for (const d of result.deposits) console.log(d.kind, d.account, d.assets)
+
+const rows = await claimDirect({
+  report: result, signer, rpc, serviceWallet,
+  kinds: ['openorders-settle', 'openorders-close'],
+  maxFeeBps: 2000,
+})
+for (const row of rows) console.log(row.state, row.kind, row.assets ?? row.netLamports)
+```
+
+- The tokens carry a 10% rate, taken from what is paid out. Each account holds about 0.023 SOL of its own. Name `openorders-close` too and the empty account is closed in the same run (20% of that SOL).
+- One transaction per account. Your machine reads the account and its market from your own RPC, rebuilds every instruction, compares every byte and simulates it. Anything else is not signed.
+- Open orders are cancelled first. Such an account can keep a used slot until the market clears its queue, so its SOL waits for the next scan.
+- SOL arrives as wrapped SOL (WSOL). The wallet pays the network fee in SOL, and the deposit for new token accounts when they are needed (`depositLamports`).
+- `DEPOSIT_UNAVAILABLE` means the market refused, for example for a trade it never booked. Nothing is signed.
+- `deposits` also holds the Save deposits from `saveDeposits`. Pass `accounts: [...]` to `claimDirect` to limit a run to the accounts you choose.
+
+We ran this against the compiled OpenBook v1 program in a local runtime, not with a real account on mainnet. The simulation on your RPC runs the live program, and a result that differs is never signed.
+
 ### Rates and results
 
 Stake withdrawal and Save deposits carry a 3% rate. The wallet needs a little SOL for the network fee. Rows end as `settled`, `pending` (check again later), `failed` or `skipped` (the account changed after the scan). The CLI offers these steps in `claim --keypair`.

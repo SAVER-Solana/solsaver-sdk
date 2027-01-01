@@ -3,66 +3,28 @@
 // caller's own RPC, rebuilds every instruction and compares the bytes. It accepts one deposit that
 // has no loan, paid to the wallet's own token account, with the service share taken only from what
 // the withdrawal pays out. The transaction itself fails if the wallet would receive less than shown.
-import {
-  ComputeBudgetProgram,
-  PublicKey,
-  SystemProgram,
-  Transaction,
-  TransactionInstruction,
-} from '@solana/web3.js';
+import { ComputeBudgetProgram, PublicKey, Transaction } from '@solana/web3.js';
 import { address, natural, need } from './verify.mjs';
+import {
+  NATIVE,
+  TOKEN,
+  associated,
+  close,
+  create,
+  held,
+  ix,
+  networkFee,
+  pk,
+  read,
+  transfer,
+} from './tokens.mjs';
 
 const SAVE = address('So1endDq2YkqhipRh3WViPa8hdiSpxWy6z3Z6tMCpAo');
-const TOKEN = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
-const ATA = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
-const NATIVE = 'So11111111111111111111111111111111111111112';
 const WAD = 10n ** 18n;
 /** Interest added between the review and the transaction. More than this is not interest. */
 const growth = (n) => n / 100n + 1000n;
 
-/** The bytes of an account, or ACCOUNT_CHANGED: an ordinary reason to leave a deposit alone. */
-function read(row, owner, size) {
-  need(
-    row?.owner === String(owner) &&
-      row.executable === false &&
-      natural(row.lamports) &&
-      row.data?.[1] === 'base64',
-    'ACCOUNT_CHANGED',
-  );
-  const d = Buffer.from(row.data[0], 'base64');
-  need(
-    d.length === size && d.toString('base64') === row.data[0],
-    'ACCOUNT_CHANGED',
-  );
-  return d;
-}
-const pk = (d, i) => new PublicKey(d.subarray(i, i + 32));
 const u128 = (d, i) => d.readBigUInt64LE(i) + (d.readBigUInt64LE(i + 8) << 64n);
-const associated = (wallet, mint) =>
-  PublicKey.findProgramAddressSync(
-    [wallet.toBuffer(), TOKEN.toBuffer(), mint.toBuffer()],
-    ATA,
-  )[0];
-function ix(programId, keys, data) {
-  return new TransactionInstruction({
-    programId,
-    data,
-    keys: keys.map(([pubkey, isWritable = false, isSigner = false]) => ({
-      pubkey,
-      isWritable,
-      isSigner,
-    })),
-  });
-}
-/** A classic token account of `owner` for `mint` that is not frozen. */
-function held(row, mint, owner) {
-  const d = read(row, TOKEN, 165);
-  need(
-    pk(d, 0).equals(mint) && pk(d, 32).equals(owner) && d[108] === 1,
-    'ACCOUNT_CHANGED',
-  );
-  return d.readBigUInt64LE(64);
-}
 function readReserve(row) {
   const d = read(row, SAVE, 619);
   need(d[0] === 1, 'ACCOUNT_CHANGED');
@@ -203,8 +165,7 @@ export function saveAction(p, plan, keys, rows, rent, fee) {
       units > 0 &&
       units <= 1400000 &&
       natural(price) &&
-      5000n + (BigInt(units) * BigInt(price) + 999999n) / 1000000n ===
-        BigInt(fee),
+      networkFee(units, price) === BigInt(fee),
   );
   const wire = Buffer.from(plan.transaction, 'base64');
   need(wire.length <= 1232 && wire.toString('base64') === plan.transaction);
@@ -225,48 +186,21 @@ export function saveAction(p, plan, keys, rows, rent, fee) {
     'MESSAGE_CHANGED',
   );
   need(pin.data.readBigUInt64LE(1) === openingRaw + net, 'ACCOUNT_CHANGED');
-  const create = (who, target, mint, idempotent) =>
-      ix(
-        ATA,
-        [
-          [user, true, true],
-          [target, true],
-          [who],
-          [mint],
-          [SystemProgram.programId],
-          [TOKEN],
-        ],
-        idempotent ? Buffer.from([1]) : Buffer.alloc(0),
-      ),
-    transfer = (target, n) => {
-      const d = Buffer.alloc(10);
-      d[0] = 12;
-      d.writeBigUInt64LE(n, 1);
-      d[9] = reserve.decimals;
-      return ix(
-        TOKEN,
-        [
-          [destination, true],
-          [reserve.mint],
-          [target, true],
-          [user, false, true],
-        ],
-        d,
-      );
-    },
-    withdraw = (tag, list) => {
+  const withdraw = (tag, list) => {
       const d = Buffer.alloc(9);
       d[0] = tag;
       d.writeBigUInt64LE(amount, 1);
       return ix(SAVE, list, d);
     },
-    opened = position !== null && !receiptsRow;
+    opened = position !== null && !receiptsRow,
+    pay = (target, n) =>
+      transfer(user, destination, reserve.mint, target, n, reserve.decimals);
   // Receipts the wallet already holds must stay as they are.
   if (position && receiptsRow) held(receiptsRow, reserve.receiptMint, user);
   const instructions = [
-    create(user, destination, reserve.mint, true),
+    create(user, user, destination, reserve.mint, true),
     ...(opened
-      ? [create(user, keys.receipts, reserve.receiptMint, false)]
+      ? [create(user, user, keys.receipts, reserve.receiptMint, false)]
       : []),
     position
       ? withdraw(15, [
@@ -295,27 +229,15 @@ export function saveAction(p, plan, keys, rows, rent, fee) {
           [user, false, true],
           [TOKEN],
         ]),
-    ...(opened
-      ? [
-          ix(
-            TOKEN,
-            [
-              [keys.receipts, true],
-              [user, true],
-              [user, false, true],
-            ],
-            Buffer.from([9]),
-          ),
-        ]
-      : []),
+    ...(opened ? [close(user, keys.receipts)] : []),
     ...(cut
       ? [
-          create(address(p.serviceWallet), service, reserve.mint, true),
-          transfer(service, cut),
+          create(user, address(p.serviceWallet), service, reserve.mint, true),
+          pay(service, cut),
         ]
       : []),
     // Moves nothing: it fails the whole transaction when less than the reviewed amount arrived.
-    transfer(destination, openingRaw + net),
+    pay(destination, openingRaw + net),
   ];
   const tx = new Transaction({
     feePayer: user,
