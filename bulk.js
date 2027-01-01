@@ -12,6 +12,15 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.16.0 bundles SDK 0.27.0 and claims the other finds. Same checks before signing for bulk claims.
+  {
+    ...shared,
+    direct: 'f4c5c44b6242df6211ff2cd3124549d4fd91316e97349ab26ffced9f511f0ef4',
+    eligibility: '9fb21ea9468eb0357f2928cc4a0725786bf6009e47572073fe29b67bb20dd765',
+    scan: '072a730c3427fb1b16c4f0767b69d7d0d960993059580ae96f7054b1c89e91db',
+    solsaver: '613416f5f85016c99a31e10c0a6167149cc7f2a1b10e8b41c8a7a93899b02e54',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.15.1 bundles SDK 0.25.1 and stops after unresolved direct transactions.
   {
     ...shared,

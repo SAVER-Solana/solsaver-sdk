@@ -1,12 +1,14 @@
 // Claims outside token-account rent for a wallet whose key is on this computer: deactivated stake,
-// and, when the caller names them, leftover program-deploy buffers and deposits in Save (formerly
-// Solend, see save.mjs). The server proposes each transaction; this file rebuilds it from the chain on the
+// and, when the caller names them, every other find this package can rebuild: creator fees, excess
+// SOL, empty app accounts and more (finds.mjs), leftover program-deploy buffers, and deposits in
+// Save (formerly Solend, see save.mjs). The server proposes each transaction; this file rebuilds it from the chain on the
 // caller's own RPC, checks every byte, the recipient and the rate, simulates it and only then
 // signs. One account per transaction. Nothing is signed when a check fails.
 import { Transaction } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { action, verify, hash, need, natural, address } from './verify.mjs';
 import { saveKeys, saveAction } from './save.mjs';
+import { CONFIRMED, FIND_KINDS, LIVE_KINDS, rebuild } from './finds.mjs';
 import { scanHandles } from '../routes.js';
 import { validRpc } from '../bulk.js';
 
@@ -16,7 +18,9 @@ export const DIRECT_KINDS = Object.freeze({
   'stake-withdraw': 300,
   'buffer-close': 2000,
   'save-withdraw': 300,
+  ...FIND_KINDS,
 });
+export { ROUTINE_KINDS } from './finds.mjs';
 /** A buffer touched more recently can belong to a deploy that is still running: left alone. */
 export const BUFFER_IDLE_SECONDS = 7 * 86400;
 /** Refusals that mean the proposed transaction was wrong: never retried, the run stops. */
@@ -30,6 +34,14 @@ export const SECURITY_CODES = Object.freeze([
   'FEE_LIMIT',
   'RECEIPT_MISMATCH',
 ]);
+/** Whether every account ends as the rebuilt claim says. A failed check is a plain no. */
+function ended(own, after) {
+  try {
+    return own.ends(after) === true;
+  } catch {
+    return false;
+  }
+}
 const isId = (s) => typeof s === 'string' && /^[a-f0-9]{48}$/.test(s);
 
 function http(base, fetcher, signal) {
@@ -127,7 +139,13 @@ export async function claimDirect({
     signal?.throwIfAborted();
     let row;
     try {
-      row = await (claim.kind === 'save-withdraw' ? save : one)(claim);
+      row = await (
+        claim.kind === 'save-withdraw'
+          ? save
+          : Object.hasOwn(FIND_KINDS, claim.kind)
+            ? find
+            : one
+      )(claim);
     } catch (error) {
       const code = /** @type {Error} */ (error).message;
       if (SECURITY_CODES.includes(code)) throw error;
@@ -259,6 +277,115 @@ export async function claimDirect({
       netLamports: net,
       serviceLamports: service,
     }));
+  }
+
+  /**
+   * Any other find: rebuilt from the caller's RPC before the server is asked, so a find this package
+   * cannot rebuild is left to the site. Only the exact transaction that was rebuilt is signed.
+   */
+  async function find({ kind, account }) {
+    const load = async (list) => {
+      const r = await rpc('getMultipleAccounts', [
+        list,
+        { encoding: 'base64', commitment: 'confirmed' },
+      ]);
+      need(
+        natural(r?.context?.slot) && r.value?.length === list.length,
+        'RPC_FAILED',
+      );
+      return r;
+    };
+    // A balance can grow between this RPC's answer and the server's: then both are read again.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await wait(1000);
+      const own = await rebuild({
+        kind,
+        wallet,
+        serviceWallet,
+        account,
+        load,
+        rpc,
+      }).catch((error) => {
+        // Nothing was proposed yet, so this is a find in another state, not a wrong proposal.
+        throw SECURITY_CODES.includes(error.message)
+          ? Error('REVIEW_ON_SITE')
+          : error;
+      });
+      const plan = await api('/plans', {
+        kind,
+        accounts: [account],
+        advanceApproved: false,
+        ...CONFIRMED[kind],
+      });
+      need(
+        isId(plan.id) &&
+          natural(plan.expiresAt) &&
+          plan.transactionVersion !== 1 &&
+          typeof plan.transaction === 'string' &&
+          plan.transaction.length <= 1644,
+        'VERIFICATION_FAILED',
+      );
+      need(
+        natural(plan.serviceFeeBps) &&
+          plan.serviceFeeBps <= Math.min(maxFeeBps, FIND_KINDS[kind]),
+        'FEE_LIMIT',
+      );
+      if (plan.grossLamports !== own.p.grossLamports) continue;
+      const message = Transaction.from(Buffer.from(plan.transaction, 'base64'))
+        .serializeMessage()
+        .toString('base64');
+      const fee = (
+        await rpc('getFeeForMessage', [message, { commitment: 'confirmed' }])
+      ).value;
+      const { tx, net, service } = verify(
+        {
+          ...own.p,
+          feeBps: plan.serviceFeeBps,
+          minNetLamports: 1,
+          maxServiceLamports: Number(
+            (BigInt(own.p.grossLamports) * BigInt(plan.serviceFeeBps)) / 10000n,
+          ),
+          maxNetworkLamportsPerRun: 100000,
+        },
+        plan,
+        own.ix,
+        fee,
+      );
+      let refused = false,
+        matches = false;
+      for (let n = 0; n < 3 && !matches; n++) {
+        if (n) await wait(1000);
+        const { value: now } = await load(own.keys);
+        const { value: sim } = await rpc('simulateTransaction', [
+          plan.transaction,
+          {
+            encoding: 'base64',
+            sigVerify: false,
+            commitment: 'confirmed',
+            minContextSlot: own.slot,
+            accounts: { encoding: 'base64', addresses: own.keys },
+          },
+        ]);
+        refused = !sim || sim.err !== null;
+        matches =
+          !refused &&
+          natural(now[0]?.lamports) &&
+          natural(now[1]?.lamports) &&
+          sim.accounts?.length === own.keys.length &&
+          sim.accounts[0]?.lamports === now[0].lamports + net &&
+          sim.accounts[1]?.lamports === now[1].lamports + service &&
+          ended(own, sim.accounts);
+      }
+      // The app's own program said no, for example because it is paused. Nothing is signed.
+      need(!refused, 'CLAIM_REFUSED');
+      if (!matches && LIVE_KINDS.includes(kind)) continue;
+      need(matches, 'SIMULATION_MISMATCH');
+      return send(plan, tx, { kind, account, networkLamports: fee }, () => ({
+        netLamports: net,
+        serviceLamports: service,
+      }));
+    }
+    throw Error('AMOUNT_CHANGED');
   }
 
   /** One deposit in Save: rebuilt and simulated on the caller's RPC, paid out in its own token. */

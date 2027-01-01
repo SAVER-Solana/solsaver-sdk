@@ -2,7 +2,7 @@ import { bulkKind, tokenRoute } from './eligibility.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { expectedModules } from './modules.js';
 export { expectedModules };
-import { recoveryRoutes, scanHandles } from './routes.js';
+import { findClaims, recoveryRoutes, scanHandles } from './routes.js';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -510,6 +510,8 @@ function fullResult(report, reused, integrationKey) {
             lamports: BigInt(row.lamports),
           }),
         );
+  // Everything else claimDirect can collect once the caller names its kind.
+  claims.push(...findClaims({ modules: protocols.modules, history }));
   // Deposits in Save (formerly Solend) without a loan, for claimDirect({ kinds: ['save-withdraw'] }).
   // Their value is in the deposited token, not SOL, so they are kept apart from claims.
   const saveDeposits = [];

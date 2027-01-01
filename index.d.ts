@@ -26,16 +26,40 @@ export interface Summary {
   stakeAccounts: number;
   /** Withdrawable stake before fees. Not part of grossLamports or bulk claims. */
   stakeLamports: bigint;
-  /** Accounts that claimDirect from 'solsaver-sdk/direct' can withdraw, one checked transaction each. */
-  /** 'buffer-close' (leftover program-deploy buffers) appears in full scans only. */
+  /**
+   * What claimDirect from 'solsaver-sdk/direct' can claim, one checked transaction each. lamports is
+   * before fees. Quick scans list 'stake-withdraw' only; full scans list every kind.
+   */
   claims: readonly {
-    kind: 'stake-withdraw' | 'buffer-close';
+    kind: ClaimKind;
     account: string;
     lamports: bigint;
   }[];
   deepStatus?: string;
   protocols: { name: string; status: string; findings: number }[];
 }
+export type ClaimKind =
+  | 'stake-withdraw'
+  | 'stake-excess'
+  | 'mint-excess'
+  | 'pump-creator'
+  | 'launch-sol'
+  | 'dbc-surplus'
+  | 'marinade-claim'
+  | 'openorders-close'
+  | 'marginfi-close'
+  | 'mango-close'
+  | 'kamino-farm-close'
+  | 'jupiter-dca-close'
+  | 'jito-claim-close'
+  | 'pump-volume-close'
+  | 'lut-close'
+  | 'buffer-close'
+  | 'nonce'
+  | 'vote-withdraw'
+  | 'candy-withdraw'
+  | 'me-escrow-withdraw'
+  | 'wsol-unwrap';
 export interface Scan extends Summary {
   readonly recoverySummary: {
     readonly complete: boolean;

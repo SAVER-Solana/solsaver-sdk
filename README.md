@@ -449,6 +449,48 @@ const rows = await claimDirect({
 for (const row of rows) console.log(row.state, row.account, row.netLamports)
 ```
 
+### Claim every other find
+
+From SDK 0.27.0 a full scan also lists creator fees, extra SOL and empty app accounts in `claims`, and `claimDirect` collects them the same way. `ROUTINE_KINDS` holds every kind that ends nothing you still use:
+
+```js
+import { scanFull } from 'solsaver-sdk'
+import { claimDirect, ROUTINE_KINDS } from 'solsaver-sdk/direct'
+
+const result = await scanFull(signer.address, { signer })
+for (const c of result.claims) console.log(c.kind, c.account, c.lamports)
+
+const rows = await claimDirect({
+  report: result, signer, rpc, serviceWallet,
+  kinds: ROUTINE_KINDS,
+  maxFeeBps: 2000,
+})
+```
+
+| Kind | What it collects | Fee |
+| --- | --- | --- |
+| `pump-creator`, `launch-sol`, `dbc-surplus` | Creator fees paid in SOL: Pump.fun with PumpSwap, LaunchLab, and the creator share of Meteora surplus | 20% |
+| `stake-withdraw`, `stake-excess`, `marinade-claim` | Deactivated stake, SOL above an active delegation, unstaked SOL at Marinade | 3% |
+| `mint-excess` | SOL above the rent of a token mint you control | 20% |
+| `openorders-close`, `marginfi-close`, `mango-close`, `kamino-farm-close`, `jupiter-dca-close`, `jito-claim-close`, `lut-close` | Empty accounts of trading, lending and staking apps, and deactivated lookup tables | 20% |
+| `pump-volume-close` | The Pump.fun trading account once it holds nothing to claim | 10% |
+
+These kinds end something, so they are not in `ROUTINE_KINDS`. Name them only when that is what you want:
+
+| Kind | What it ends | Fee |
+| --- | --- | --- |
+| `buffer-close` | A program deploy that still uses the buffer | 20% |
+| `nonce` | Transactions signed earlier with that nonce | 20% |
+| `vote-withdraw` | The vote account of a retired validator | 10% |
+| `candy-withdraw` | Minting from the Candy Machine | 20% |
+| `me-escrow-withdraw` | Open Magic Eden offers that use the bidding wallet | 3% |
+| `wsol-unwrap` | The wrapped-SOL account. A bot may trade from it | none |
+
+- Your machine rebuilds each transaction from the chain before it asks for one, compares every byte, simulates it and checks how the accounts end. Anything else is not signed.
+- PumpSwap creator fees need a temporary wrapped-SOL account. When the wallet already has one, the row is `skipped` with the reason.
+- `AMOUNT_CHANGED` means the balance kept moving while it was read. Run it again. `CLAIM_REFUSED` means the app's own program refused. `REVIEW_ON_SITE` means this package cannot check that state; claim it at solsaver.site.
+- Fees paid in tokens, liquidity positions, NFTs and burns are claimed in a wallet app. Send the owner a review link.
+
 ### Close leftover program-deploy buffers
 
 A failed or cancelled `solana program deploy` leaves a buffer account holding SOL. From SDK 0.19.0 a full scan lists the wallet's own buffers in `claims` as `buffer-close`. They are never claimed unless you name the kind:
@@ -559,6 +601,10 @@ the account. Those accounts never enter bulk amounts or automatic signing.
 Save (formerly Solend) deposits do not count toward recoverable SOL. `claimDirect` can withdraw deposits without a loan (see above). Loan records are for review only. Neither the operator nor bulk recovery can withdraw them.
 
 ## Release notes
+
+SDK 0.27.0 lists creator fees, extra SOL, empty app accounts and other SOL finds in `claims` after a full scan, and `claimDirect` collects them with a key on your computer. See [Claim every other find](#claim-every-other-find). `claimDirect` without `kinds` still withdraws deactivated stake only. It also adds the verified source hashes for CLI 1.16.0.
+
+SDK 0.26.0 adds `recoverySummary.fullScan`, and `scanMany` waits at the start limit so long lists finish.
 
 SDK 0.25.1 checks every direct withdrawal status against the signed transaction and stops before another signature if the outcome is pending.
 
