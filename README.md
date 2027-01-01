@@ -535,7 +535,38 @@ for (const row of rows) console.log(row.state, row.mint, row.netRaw, row.partial
 - The wallet pays the network fee in SOL, and the deposit for a new token account when one is needed (`depositLamports`).
 - `saveDeposits` is empty while withdrawals are switched off on solsaver.site.
 
-Save upgraded its program on 28 December 2026 and that version is not published. We tested this against the program built from its public source, not with a real deposit. The simulation on your RPC runs the live program, and a result that differs is never signed.
+Save upgraded its program on 28 December 2026. On 1 January 2027 we ran this against the live program dumped from mainnet, in a local runtime, and let mainnet simulate withdrawals of random real deposits. No real funds were moved. The simulation on your RPC runs the live program, and a result that differs is never signed.
+
+### Withdraw deposits from Kamino
+
+Kamino is open, and a deposit earns until it is withdrawn. Many positions were opened years ago and never touched again. From SDK 0.29.0 a full scan lists Kamino deposits without a loan in `deposits`. They are never withdrawn unless you name the kind:
+
+```js
+import { scanFull } from 'solsaver-sdk'
+import { claimDirect } from 'solsaver-sdk/direct'
+
+const result = await scanFull(signer.address, { signer })
+const kamino = result.deposits.filter((d) => d.kind === 'kamino-withdraw')
+for (const d of kamino) console.log(d.mint, d.estimatedRaw, d.decimals)
+
+const rows = await claimDirect({
+  report: result, signer, rpc, serviceWallet,
+  kinds: ['kamino-withdraw'],
+  maxFeeBps: 300, // 3%, taken from what is paid out
+})
+for (const row of rows) console.log(row.state, row.mint, row.netRaw, row.returnedLamports)
+```
+
+- Each deposit is one transaction, paid out with its interest in the deposited token. SOL arrives as wrapped SOL (WSOL). Token-2022 deposits such as PYUSD work too.
+- When the last deposit leaves, Kamino closes the position and its SOL, about 0.024, comes back to the wallet. `returnedLamports` shows it, and it carries no service fee.
+- Your machine rebuilds the transaction from the position and the pool as your own RPC sees them, compares every byte and simulates it.
+- A position with a loan is never listed or touched. Repay the loan at Kamino first.
+- When most of a pool is lent out, only the free part is paid. `partial` is then true and the rest stays at Kamino. `DEPOSIT_UNAVAILABLE` means Kamino refused; nothing is signed.
+- A deposit in a pool Kamino has retired must leave first. The others are listed after the next scan.
+- Farm rewards are separate and stay claimable at Kamino.
+- To leave some deposits where they are, pass `accounts: [...]` with the positions you want.
+
+On 1 January 2027 we ran this against the live programs dumped from mainnet, in a local runtime, and let mainnet simulate withdrawals of random real positions. No real funds were moved. The simulation on your RPC runs the live program, and a result that differs is never signed.
 
 ### Collect tokens from old Serum and OpenBook trades
 
@@ -561,13 +592,13 @@ for (const row of rows) console.log(row.state, row.kind, row.assets ?? row.netLa
 - Open orders are cancelled first. Such an account can keep a used slot until the market clears its queue, so its SOL waits for the next scan.
 - SOL arrives as wrapped SOL (WSOL). The wallet pays the network fee in SOL, and the deposit for new token accounts when they are needed (`depositLamports`).
 - `DEPOSIT_UNAVAILABLE` means the market refused, for example for a trade it never booked. Nothing is signed.
-- `deposits` also holds the Save deposits from `saveDeposits`. Pass `accounts: [...]` to `claimDirect` to limit a run to the accounts you choose.
+- `deposits` also holds the Save deposits from `saveDeposits` and the Kamino deposits. Pass `accounts: [...]` to `claimDirect` to limit a run to the accounts you choose.
 
-We ran this against the compiled OpenBook v1 program in a local runtime, not with a real account on mainnet. The simulation on your RPC runs the live program, and a result that differs is never signed.
+On 1 January 2027 we ran this against the live programs dumped from mainnet, in a local runtime, and let mainnet simulate withdrawals of random real OpenBook v1 accounts. No real funds were moved. The simulation on your RPC runs the live program, and a result that differs is never signed.
 
 ### Rates and results
 
-Stake withdrawal and Save deposits carry a 3% rate. The wallet needs a little SOL for the network fee. Rows end as `settled`, `pending` (check again later), `failed` or `skipped` (the account changed after the scan). The CLI offers these steps in `claim --keypair`.
+Stake withdrawal and deposits in Save and Kamino carry a 3% rate. The wallet needs a little SOL for the network fee. Rows end as `settled`, `pending` (check again later), `failed` or `skipped` (the account changed after the scan). The CLI offers these steps in `claim --keypair`.
 
 From SDK 0.25.1, `claimDirect` stops at the first pending transaction. Keep the signature and check finality on your RPC before starting another run. The returned rows only cover attempted items. Every status response must match the locally signed transaction. If your optional `onStep` callback throws or rejects, the run stops with `STEP_REPORT_FAILED`. Read `error.rows` for the outcomes already recorded, including the current row, and `error.cause` for the callback error. A reporting error does not reverse a transaction.
 

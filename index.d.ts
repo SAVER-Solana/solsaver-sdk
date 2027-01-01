@@ -166,12 +166,23 @@ export interface FullScan extends Scan {
     readonly limited: boolean;
   }[];
   /**
-   * Everything the wallet left in apps that closed, each paid out in its own tokens: the deposits in
-   * Save above, and tokens from trades on Serum v3 and OpenBook v1 that were never moved to the
-   * wallet, for claimDirect({ kinds: ['openorders-settle'] }). Never part of SOL totals.
+   * Everything that is paid out in its own tokens: the deposits in Save above, deposits in Kamino
+   * without a loan, for claimDirect({ kinds: ['kamino-withdraw'] }), and tokens from trades on
+   * Serum v3 and OpenBook v1 that were never moved to the wallet, for
+   * claimDirect({ kinds: ['openorders-settle'] }). Never part of SOL totals.
    */
   readonly deposits: readonly (
     | FullScan['saveDeposits'][number]
+    | {
+        readonly kind: 'kamino-withdraw';
+        readonly account: string;
+        readonly reserve: string;
+        readonly mint: string;
+        readonly decimals: number;
+        readonly estimatedRaw: bigint;
+        /** Part of it is lent out: a withdrawal may pay only part now. */
+        readonly limited: boolean;
+      }
     | {
         readonly kind: 'openorders-settle';
         readonly account: string;

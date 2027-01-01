@@ -12,6 +12,16 @@ const shared = {
 const olderVerify = 'c926072e8803732a3ab8c90b05aed9d5e74de34deefbc7907e50bcf9e43750e1';
 const olderScan = '71f5f080a6425adbfa38f7f65b69616aa2a742333037e509799cc5d53578314c';
 const releases = [
+  // 1.18.0 bundles SDK 0.29.0 and withdraws Kamino deposits. Same checks before signing for bulk claims.
+  {
+    ...shared,
+    direct: 'b82159a6b2c19657f236c5fd8a8402380486eda1428b47e77b1f6d04ce69e475',
+    deposits: '705a67a1838050352d62b3ed66ec5737b743e7623fdaf21adad8bcec05248386',
+    eligibility: '3f3cdf2ae00526fc9148b13be1aee235cb2ddf4fef3ae0aa00db3be425101fbb',
+    scan: '03a6e8002055650379182daf55e191d79fcda453e56676df6768646b550cf980',
+    solsaver: '5ad83274e75d249b2248b9b114441e3ba51d8692d3b1a6eb1d1bc31fa61e070c',
+    verify: '8eebe6356843cf775672eb17071fe808047c87c4fa41590e134dc57228dc63cd',
+  },
   // 1.17.0 bundles SDK 0.28.0 and collects tokens from old trades. Same checks before signing for bulk claims.
   {
     ...shared,

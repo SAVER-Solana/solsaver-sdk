@@ -77,6 +77,7 @@ export function classifyModule(name, findings, complete, expected) {
   if (!Array.isArray(findings)) return 'hold';
   if (tokenPrograms.has(name)) return 'check-bulk-inventory';
   if (!findings.length) return 'empty';
+  if (name === 'kamino-obligations' && findings.some(f => f?.deposits?.length)) return 'owner-review';
   if (inventory.has(name) && !(name === 'raydium-locked-cpmm' && findings.some(f => reviewAction(name, f))))
     return 'inventory';
   return 'owner-review';

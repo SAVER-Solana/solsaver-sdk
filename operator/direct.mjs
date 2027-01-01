@@ -1,13 +1,15 @@
 // Claims outside token-account rent for a wallet whose key is on this computer: deactivated stake,
 // and, when the caller names them, every other find this package can rebuild: creator fees, excess
 // SOL, empty app accounts and more (finds.mjs), leftover program-deploy buffers, deposits in Save
-// (formerly Solend, see save.mjs) and tokens left on Serum and OpenBook v1 (order-books.mjs). The
-// server proposes each transaction; this file rebuilds it from the chain on the caller's own RPC, checks every byte, the recipient and the rate, simulates it and only then
+// (formerly Solend, see save.mjs) and Kamino (kamino.mjs), and tokens left on Serum and OpenBook v1
+// (order-books.mjs). The server proposes each transaction; this file rebuilds it from the chain on
+// the caller's own RPC, checks every byte, the recipient and the rate, simulates it and only then
 // signs. One account per transaction. Nothing is signed when a check fails.
 import { Transaction } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { action, verify, hash, need, natural, address } from './verify.mjs';
 import { saveKeys, saveAction } from './save.mjs';
+import { kaminoKeys, kaminoAction } from './kamino.mjs';
 import { orderBookKeys, orderBookAction } from './order-books.mjs';
 import { CONFIRMED, FIND_KINDS, LIVE_KINDS, rebuild } from './finds.mjs';
 import { scanHandles } from '../routes.js';
@@ -19,6 +21,7 @@ export const DIRECT_KINDS = Object.freeze({
   'stake-withdraw': 300,
   'buffer-close': 2000,
   'save-withdraw': 300,
+  'kamino-withdraw': 300,
   'openorders-settle': 1000,
   ...FIND_KINDS,
 });
@@ -32,6 +35,13 @@ const DEPOSITS = {
     keys: saveKeys,
     action: saveAction,
     refused: 'SAVE_UNAVAILABLE',
+    row: (claim) => ({ reserve: claim.reserve }),
+  },
+  'kamino-withdraw': {
+    accounts: (claim) => [claim.account, claim.reserve],
+    keys: kaminoKeys,
+    action: kaminoAction,
+    refused: 'DEPOSIT_UNAVAILABLE',
     row: (claim) => ({ reserve: claim.reserve }),
   },
   'openorders-settle': {
