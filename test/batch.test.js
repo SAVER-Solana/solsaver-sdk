@@ -88,7 +88,7 @@ test('429 stops scheduling and preserves retry delay', async (t) => {
   const { sent } = setup(t, () =>
     Response.json({}, { status: 429, headers: { 'retry-after': '7' } }),
   );
-  const iter = scanMany([a, b]);
+  const iter = scanMany([a, b], { maxRetryWaitMs: 0 });
   const item = (await iter.next()).value;
   assert.equal(item.ok, false);
   assert.equal(item.error.retryAfterMs, 7000);
@@ -309,4 +309,37 @@ test('smart scans schedule one request per decision even for empty quick invento
     sent.map((x) => x.deep),
     [true, false, true, false],
   );
+});
+test('the summary says whether every source was searched or only token accounts and stake', async (t) => {
+  let deep;
+  setup(t, ({ wallet, ...data }) => {
+    deep ??= data.deep;
+    const report = fixture(wallet);
+    if (!deep) report.deepStatus = 'not-requested';
+    return Response.json(report);
+  });
+  const quick = await scan(a);
+  assert.equal(quick.recoverySummary.complete, true);
+  assert.equal(quick.recoverySummary.fullScan, false);
+  deep = undefined;
+  assert.equal((await scanFull(a)).recoverySummary.fullScan, true);
+});
+test('a long list waits at the start limit and then finishes', async (t) => {
+  let limited = 2;
+  const { sent } = setup(t, ({ wallet }) =>
+    wallet === b && limited-- > 0
+      ? Response.json({}, { status: 429, headers: { 'retry-after': '1' } })
+      : Response.json(fixture(wallet)),
+  );
+  const rows = await collect(scanMany([a, b, c]));
+  assert.deepEqual(
+    rows.map((r) => [r.wallet, r.ok]),
+    [a, b, c].map((w) => [w, true]),
+  );
+  assert.equal(sent.length, 5);
+  const controller = new AbortController();
+  limited = 99;
+  const stopped = collect(scanMany([b], { signal: controller.signal }));
+  setTimeout(() => controller.abort(), 50);
+  await assert.rejects(stopped, { name: 'AbortError' });
 });

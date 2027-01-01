@@ -39,6 +39,8 @@ export interface Summary {
 export interface Scan extends Summary {
   readonly recoverySummary: {
     readonly complete: boolean;
+    /** false: only token accounts and stake were checked (scan). scanFull searches every source. */
+    readonly fullScan: boolean;
     readonly bulkCandidateAccounts: number;
     readonly bulkGrossLamports: string;
     readonly protocolRows: number;
@@ -250,10 +252,14 @@ export interface BulkJob {
 
 export interface BatchOptions extends ScanOptions {
   concurrency?: 1 | 2 | 3 | 4;
+  /** How long one wallet may wait in all at the start limit before the batch stops. Default 120000, 0 stops at once. */
+  maxRetryWaitMs?: number;
   mode?: 'quick';
 }
 export interface FullBatchOptions extends ScanOptions {
   concurrency?: 1 | 2 | 3 | 4;
+  /** How long one wallet may wait in all at the start limit before the batch stops. Default 120000, 0 stops at once. */
+  maxRetryWaitMs?: number;
   mode: 'full';
   onHumanCheck?: (
     wallet: string,

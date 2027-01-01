@@ -17,10 +17,13 @@ npm install solsaver-sdk@latest
 Save as `scan.mjs` and run `node scan.mjs PUBLIC_ADDRESS`.
 
 ```js
-import { scan } from 'solsaver-sdk'
+import { scanFull } from 'solsaver-sdk'
 
 try {
-  const report = await scan(process.argv[2])
+  const report = await scanFull(process.argv[2], {
+    // Asked only after a few scans a day. Open the private link and tick the box once.
+    onHumanCheck: ({ url }) => console.error('Open to continue: ' + url)
+  })
   console.log(report.recoverySummary)
   if (!report.complete) process.exitCode = 2
 } catch (error) {
@@ -29,6 +32,8 @@ try {
   process.exitCode = 1
 }
 ```
+
+This is the full scan of 44 sources and takes about half a minute. `scan()` answers in a second or two but checks token accounts and stake only: creator fees, nonce accounts, deploy buffers and the other sources are not in it. `recoverySummary.fullScan` says which one you have. For many wallets use `scanMany(wallets, { mode: 'full', onHumanCheck: (wallet, { url }) => console.error(url) })`.
 
 Every error is a `SolsaverError` with a stable `code` to branch on; the message adds a plain next step for the common ones.
 
@@ -41,7 +46,7 @@ Prefer a terminal? [Scan with the CLI](https://github.com/SAVER-Solana/solsaver-
 Example output for one empty token account (illustrative, before fees):
 
 ```json
-{"complete":true,"bulkCandidateAccounts":1,"bulkGrossLamports":"2039280","protocolRows":0,"historyRows":null,"quoteRequired":true}
+{"complete":true,"fullScan":true,"bulkCandidateAccounts":1,"bulkGrossLamports":"2039280","protocolRows":0,"historyRows":0,"quoteRequired":true}
 ```
 
 ## AI assistants (MCP)
@@ -304,7 +309,8 @@ try {
 - Pass up to 1,000 addresses per call. All addresses are validated locally before the first request. Duplicates run once. Each unique wallet uses a separate scan, subject to server limits. No claims or signing are triggered by the iterator.
 - Concurrency defaults to 1 and accepts 1–4. Results may arrive out of order. Match by `item.wallet`. Each result exposes the usual review and bulk methods. A successful response can have partial coverage. Check `result.complete` before acting.
 - Set `mode: 'full'` to request full coverage. Supply `onHumanCheck(wallet, link)` for private verification and `onProgress(wallet, progress)` for updates. Use concurrency 1 for interactive checks. A single verification token cannot be shared across a batch. See [full scan](#full-scan-with-history-and-protocol-checks) for server restrictions.
-- HTTP 429/503, scan budget or request limits and verification errors stop new work. Already started scans can finish. Inspect each error, including optional `retryAfterMs`. The iterator throws `BATCH_STOPPED` after draining if addresses remain unstarted. Resume only outstanding addresses after resolving the cause. Ordinary wallet failures are returned individually. A scan is never started twice; only reading a scan that is already running is repeated after a short network failure or a 502, 503 or 504.
+- Scans start at a limited pace. At the start limit a wallet waits and tries again, for up to `maxRetryWaitMs` in all (default 120000, `0` stops at once).
+- A limit that lasts longer, HTTP 503, scan budget or request limits and verification errors stop new work. Already started scans can finish. Inspect each error, including optional `retryAfterMs`. The iterator throws `BATCH_STOPPED` after draining if addresses remain unstarted. Resume only outstanding addresses after resolving the cause. Ordinary wallet failures are returned individually. A scan is never started twice; only reading a scan that is already running is repeated after a short network failure or a 502, 503 or 504.
 - `timeoutMs` applies per wallet. Pass an AbortSignal for the batch deadline. Breaking the loop cancels outstanding requests and attempts to release active viewers. A scan may continue server-side.
 - `scanMetrics()` returns counts and a decimal string for quick gross lamports. It omits addresses, raw findings and private links. History and nonce counts are null when unavailable. Counts may overlap. Keep metrics private.
 - In 0.4.0, quick estimates exclude native and explicitly owner-mismatched rows and candidates with a mismatched close authority. Full results with errors, a stop reason or inconsistent module counts are marked incomplete and cannot prepare a bulk job.
@@ -523,7 +529,7 @@ node examples/report.mjs ./solsaver-report.json
 
 ## Operating limits
 
-Use a server-side Node.js process. Avoid exposing unrestricted scan routes. Cache repeated requests, limit concurrency and stop on HTTP 429. Scans use the existing SOLSAVER service limits. Scans have no automatic retry schedule. The optional CLI can retry transient requests during execution.
+Use a server-side Node.js process. Avoid exposing unrestricted scan routes. Cache repeated requests, limit concurrency and wait on HTTP 429. Scans use the existing SOLSAVER service limits. `scanMany` waits at the start limit by itself; single scans do not retry. The optional CLI can retry transient requests during execution.
 
 Quick scans and review links accept `{ signal, timeoutMs }`. Default timeout is 60 seconds, maximum 300 seconds. Releasing the viewer can take up to 1.5 seconds more. Handle AbortError and TimeoutError separately. SolsaverError exposes `code` and optional HTTP `status`. Handle RATE_LIMITED, HTTP_ERROR, NETWORK_ERROR and SCAN_FAILED as unavailable results. Reject invalid reports and wallet mismatches.
 

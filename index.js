@@ -788,6 +788,8 @@ function bulkActions(report, complete, integrationKey) {
     bulkInventory: inventory,
     recoverySummary: Object.freeze({
       complete,
+      // false: only token accounts and stake were checked. scanFull searches every source.
+      fullScan: report.deepStatus === 'complete',
       bulkCandidateAccounts: inventory.accounts,
       bulkGrossLamports: gross.toString(),
       protocolRows: Object.values(report.protocols?.modules ?? {}).reduce(
@@ -1017,11 +1019,18 @@ export async function* scanMany(wallets, options = {}) {
   const {
     mode = 'quick',
     concurrency = 1,
+    maxRetryWaitMs = 120000,
     signal,
     timeoutMs,
     onHumanCheck,
     onProgress,
   } = options;
+  check(
+    Number.isSafeInteger(maxRetryWaitMs) &&
+      maxRetryWaitMs >= 0 &&
+      maxRetryWaitMs <= 600000,
+    'INVALID_TIMEOUT',
+  );
   check(mode === 'quick' || mode === 'full', 'INVALID_MODE');
   check(
     Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= 4,
@@ -1051,7 +1060,9 @@ export async function* scanMany(wallets, options = {}) {
   const pending = new Map();
   let next = 0,
     stopped = false;
-  async function runOne(wallet) {
+  // Scans start at a limited pace. The wallet that meets the limit waits and tries again, up to
+  // maxRetryWaitMs in all, so a long list is finished instead of stopped.
+  async function runOne(wallet, waited = 0) {
     try {
       const shared = {
         signal: combined,
@@ -1073,6 +1084,18 @@ export async function* scanMany(wallets, options = {}) {
       if (!(error instanceof SolsaverError) && error?.name !== 'TimeoutError') {
         stopped = true;
         return { wallet, fatal: true, error };
+      }
+      if (error.code === 'RATE_LIMITED') {
+        const pause = Math.max(1000, error.retryAfterMs ?? 20000);
+        if (waited + pause <= maxRetryWaitMs) {
+          try {
+            await wait(pause, undefined, { signal: combined });
+          } catch (aborted) {
+            stopped = true;
+            return { wallet, fatal: true, error: aborted };
+          }
+          return runOne(wallet, waited + pause);
+        }
       }
       if (
         error.status === 429 ||
