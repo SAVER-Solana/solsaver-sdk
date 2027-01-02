@@ -375,6 +375,18 @@ export function kaminoAction(p, plan, keys, rows, rent, fee) {
           return false;
       }
       const old = readPosition(now[2]);
+      // Retry reads may be newer than the snapshot used to build the plan.
+      // A closed position has no post-state in which to check the loan or owner.
+      if (
+        old.loan ||
+        old.moving ||
+        !old.owner.equals(user) ||
+        !old.market.equals(pool.market) ||
+        old.deposits.length !== position.deposits.length ||
+        others(old, reserve) !== others(position, reserve) ||
+        unitsOf(old, reserve) !== own
+      )
+        return false;
       if (closes) {
         // Only an emptied position may close, and it held nothing but this deposit.
         if (
