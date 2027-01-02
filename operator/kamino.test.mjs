@@ -149,3 +149,18 @@ test('a full scan lists deposits without a loan, apart from the Save list', () =
   assert.deepEqual(found({ hasDebt: true }).deposits, []);
   assert.deepEqual(found({ deposits: undefined }).deposits, []);
 });
+
+test('every retry checks the fresh position even if this withdrawal closes it', async () => {
+  for (const change of [
+    (row) => flag(row, 2287, 1),
+    (row) => flag(row, 2324, 1),
+    (row) => poke(row, 64, 1n),
+    (row) => poke(row, 32, 1n),
+  ]) {
+    const { s, build } = await load('one');
+    const action = build();
+    const fresh = clone(s.before);
+    change(fresh[2]);
+    assert.equal(action.matches(fresh, s.after), false);
+  }
+});
